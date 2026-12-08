@@ -55,3 +55,4 @@ git push -u origin $branch
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Push to GitHub succeeded!" -ForegroundColor Green
 }
+

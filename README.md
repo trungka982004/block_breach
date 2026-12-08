@@ -1,4 +1,4 @@
-# Cubehead — Last Stand
+# BLOCKREACH
 
 A self-contained 2D arena survival shooter prototype built with HTML5 Canvas, Web Audio API, and Vite — designed with **Tournament (Sectors 01–05)** & **Endless** modes, **XP level-up progression**, **4 switchable weapons**, **incremental shop scaling**, and **post-run telemetry**.
 

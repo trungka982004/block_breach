@@ -1,4 +1,4 @@
-# Cubehead — Last Stand: Game Design & Balance Document (GDD)
+# BLOCKREACH: Game Design & Balance Document (GDD)
 
 **Role Focus:** Game Product / Economy & Systems Design  
 **Genre:** 2D Top-Down Arena Survival Shooter (Hybrid-Casual Prototype)  
