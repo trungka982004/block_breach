@@ -39,6 +39,12 @@ export const ui = {
   energyText: $('#energyText'),
   overdriveCard: $('#overdriveCard'),
   overdriveHint: $('#overdriveHint'),
+  bossHud: $('#bossHud'),
+  bossName: $('#bossName'),
+  bossHpFill: $('#bossHpFill'),
+  bossHpText: $('#bossHpText'),
+  comboBadge: $('#comboBadge'),
+  comboText: $('#comboText'),
 };
 
 export function initUiCounters() {
@@ -106,6 +112,27 @@ export function syncHud() {
   ui.overdriveCard?.classList.toggle('ready', isReady);
   ui.overdriveCard?.classList.toggle('active', isOverdrive);
   ui.gameFrame?.classList.toggle('overdrive-active', isOverdrive);
+
+  const boss = game.enemies.find(e => e.type === 'boss');
+  if (boss) {
+    ui.bossHud?.classList.remove('hidden');
+    if (ui.bossName) ui.bossName.textContent = boss.name || 'WARDEN MK-V';
+    if (ui.bossHpFill) {
+      ui.bossHpFill.style.width = `${Math.max(0, Math.min(100, (boss.hp / boss.maxhp) * 100))}%`;
+    }
+    if (ui.bossHpText) {
+      ui.bossHpText.textContent = `${Math.max(0, Math.ceil(boss.hp))} / ${boss.maxhp}`;
+    }
+  } else {
+    ui.bossHud?.classList.add('hidden');
+  }
+
+  if (game.combo >= 2 && game.comboTimer > 0) {
+    ui.comboBadge?.classList.remove('hidden');
+    if (ui.comboText) ui.comboText.textContent = `x${game.combo} STREAK`;
+  } else {
+    ui.comboBadge?.classList.add('hidden');
+  }
 }
 
 export function renderTelemetry() {
@@ -120,6 +147,8 @@ export function renderTelemetry() {
     upgrades: 0,
     barrelsDetonated: 0,
     overdrivesUsed: 0,
+    maxCombo: 0,
+    bossesDefeated: 0,
   };
   const acc = st.shots ? Math.round((st.hits / st.shots) * 100) : 0;
   const dps = game.time > 0 ? (st.dmgDealt / game.time).toFixed(1) : '0.0';
@@ -130,9 +159,9 @@ export function renderTelemetry() {
     ['EFFECTIVE DPS', `${dps} / s`, true],
     ['DMG DEALT / TAKEN', `${Math.round(st.dmgDealt)} / ${Math.round(st.dmgTaken)}`, false],
     ['ECONOMY (EARN/SPEND)', `¢${st.cashEarned} / ¢${st.cashSpent}`, false],
-    ['OVERDRIVES', `${st.overdrivesUsed || 0}`, true],
-    ['BARREL BLASTS', `${st.barrelsDetonated || 0}`, false],
-    ['UPGRADES', `${st.upgrades || 0}`, false],
+    ['MAX STREAK', `x${st.maxCombo || game.maxCombo || 0}`, true],
+    ['OVERDRIVES / BRL', `${st.overdrivesUsed || 0} / ${st.barrelsDetonated || 0}`, false],
+    ['UPGRADES / BOSSES', `${st.upgrades || 0} / ${st.bossesDefeated || 0}`, false],
   ];
   ui.telemetryGrid.innerHTML = items
     .map(([k, v, a]) => `<div class="tele-box"><span>${k}</span><b class="${a ? 'accent' : ''}">${v}</b></div>`)

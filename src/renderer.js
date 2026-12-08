@@ -24,8 +24,17 @@ export function drawGame(ctx, canvas) {
     for (const c of game.cores) drawEnergyCore(ctx, c);
   }
 
+  if (game.afterimages) {
+    for (const a of game.afterimages) drawAfterimage(ctx, a);
+  }
+
   for (const b of game.bullets) {
     drawBullet(ctx, b);
+  }
+  ctx.shadowBlur = 0;
+
+  if (game.enemyBullets) {
+    for (const b of game.enemyBullets) drawEnemyBullet(ctx, b);
   }
   ctx.shadowBlur = 0;
 
@@ -48,6 +57,10 @@ export function drawGame(ctx, canvas) {
   }
   ctx.globalAlpha = 1;
 
+  if (game.popups) {
+    for (const p of game.popups) drawPopup(ctx, p);
+  }
+
   ctx.restore();
 
   if (game.overdrive > 0) {
@@ -56,6 +69,8 @@ export function drawGame(ctx, canvas) {
 }
 
 function drawArena(ctx, W, H) {
+  const accent = game.accent || '#ff6038';
+
   ctx.fillStyle = '#12191e';
   ctx.fillRect(0, 0, W, H);
 
@@ -74,13 +89,79 @@ function drawArena(ctx, W, H) {
     ctx.stroke();
   }
 
-  ctx.strokeStyle = `${game.accent || '#ff6038'}28`;
+  // Subtle sector-themed center ring & tactical crosshairs
+  const cx = W / 2;
+  const cy = H / 2;
+  const ringR = Math.min(W, H) * 0.22;
+  ctx.save();
+  ctx.strokeStyle = hexToRgba(accent, 0.13);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = hexToRgba(accent, 0.08);
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 8]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, ringR * 0.68, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Cardinal center tick marks
+  ctx.strokeStyle = hexToRgba(accent, 0.2);
+  ctx.beginPath();
+  ctx.moveTo(cx - ringR - 10, cy);
+  ctx.lineTo(cx - ringR + 6, cy);
+  ctx.moveTo(cx + ringR - 6, cy);
+  ctx.lineTo(cx + ringR + 10, cy);
+  ctx.moveTo(cx, cy - ringR - 10);
+  ctx.lineTo(cx, cy - ringR + 6);
+  ctx.moveTo(cx, cy + ringR - 6);
+  ctx.lineTo(cx, cy + ringR + 10);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = `${accent}28`;
   ctx.lineWidth = 3;
   ctx.strokeRect(17, 17, W - 34, H - 34);
 
   ctx.strokeStyle = '#344047';
   ctx.lineWidth = 1;
   ctx.strokeRect(22, 22, W - 44, H - 44);
+
+  // Sector-themed corner hazard brackets
+  const bPad = 24;
+  const bLen = 22;
+  ctx.save();
+  ctx.strokeStyle = hexToRgba(accent, 0.52);
+  ctx.lineWidth = 2;
+  // Top-left
+  ctx.beginPath();
+  ctx.moveTo(bPad, bPad + bLen);
+  ctx.lineTo(bPad, bPad);
+  ctx.lineTo(bPad + bLen, bPad);
+  // Top-right
+  ctx.moveTo(W - bPad - bLen, bPad);
+  ctx.lineTo(W - bPad, bPad);
+  ctx.lineTo(W - bPad, bPad + bLen);
+  // Bottom-left
+  ctx.moveTo(bPad, H - bPad - bLen);
+  ctx.lineTo(bPad, H - bPad);
+  ctx.lineTo(bPad + bLen, H - bPad);
+  // Bottom-right
+  ctx.moveTo(W - bPad - bLen, H - bPad);
+  ctx.lineTo(W - bPad, H - bPad);
+  ctx.lineTo(W - bPad, H - bPad - bLen);
+  ctx.stroke();
+
+  // Corner accent dots
+  ctx.fillStyle = hexToRgba(accent, 0.45);
+  ctx.fillRect(bPad + 4, bPad + 4, 3, 3);
+  ctx.fillRect(W - bPad - 7, bPad + 4, 3, 3);
+  ctx.fillRect(bPad + 4, H - bPad - 7, 3, 3);
+  ctx.fillRect(W - bPad - 7, H - bPad - 7, 3, 3);
+  ctx.restore();
 
   ctx.fillStyle = '#657079';
   for (let x = 45; x < W - 20; x += 90) {
@@ -100,6 +181,29 @@ function drawArena(ctx, W, H) {
     ctx.strokeStyle = '#ffffff0a';
     ctx.strokeRect(x + 0.5, y + 0.5, 21, 21);
   }
+}
+
+function drawAfterimage(ctx, a) {
+  const ratio = Math.max(0, Math.min(1, a.t / (a.maxT || 0.22)));
+  const s = 1.05;
+  const facing = Math.cos(a.angle || 0) < 0 ? -1 : 1;
+  const tint = game.overdrive > 0 ? '#58e8ff' : '#ff936b';
+
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.scale(facing, 1);
+  ctx.globalAlpha = ratio * 0.42;
+  ctx.shadowColor = tint;
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = tint;
+
+  // Blocky silhouette matching player proportions (head, torso, legs)
+  ctx.fillRect(-6 * s, -17.5 * s, 12 * s, 12 * s);
+  ctx.fillRect(-4 * s, -5.5 * s, 8 * s, 11 * s);
+  ctx.fillRect(-3.6 * s, 5 * s, 3.2 * s, 9.5 * s);
+  ctx.fillRect(0.6 * s, 5 * s, 3.2 * s, 9.5 * s);
+
+  ctx.restore();
 }
 
 function drawBarrel(ctx, b) {
@@ -340,6 +444,52 @@ function drawBullet(ctx, b) {
   ctx.fill();
 }
 
+function drawEnemyBullet(ctx, b) {
+  const r = b.r || 5;
+  const col = b.color || '#b4ff5c';
+
+  ctx.save();
+  // Outer translucent halo
+  ctx.shadowColor = col;
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = hexToRgba(col, 0.34);
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, r * 1.55, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Main plasma orb
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bright white center
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(b.x, b.y, r * 0.48, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPopup(ctx, p) {
+  const maxT = p.maxT || 0.75;
+  const ratio = Math.max(0, Math.min(1, p.t / maxT));
+  const size = p.size || 12;
+
+  ctx.save();
+  ctx.globalAlpha = ratio;
+  ctx.font = `700 ${size}px 'Barlow Condensed', 'DM Mono', monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(9, 13, 18, 0.85)';
+  ctx.strokeText(p.text, p.x, p.y);
+  ctx.fillStyle = p.color || '#ffffff';
+  ctx.fillText(p.text, p.x, p.y);
+  ctx.restore();
+}
+
 function drawOverdriveOverlay(ctx, W, H) {
   const pulse = 0.55 + 0.45 * Math.sin(game.time * 10);
   const fade = Math.min(1, game.overdrive / 0.8);
@@ -575,11 +725,218 @@ function drawPlayer(ctx, p) {
   ctx.globalAlpha = 1;
 }
 
+function drawDashTelegraph(ctx, e) {
+  const angle = e.dashAngle != null ? e.dashAngle : 0;
+  const len = e.type === 'boss' ? 230 : 175;
+  const pulse = 0.65 + 0.35 * Math.sin(game.time * 32);
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+
+  // Dashed crimson warning aim line
+  ctx.shadowColor = '#ff476f';
+  ctx.shadowBlur = 10;
+  ctx.strokeStyle = `rgba(255, 71, 111, ${0.55 + 0.35 * pulse})`;
+  ctx.lineWidth = e.type === 'boss' ? 3.5 : 2.2;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(Math.cos(angle) * len, Math.sin(angle) * len);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Warning ring around emitter
+  ctx.strokeStyle = `rgba(255, 71, 111, ${0.4 + 0.4 * pulse})`;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, (e.r || 14) + 5 + pulse * 4, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawEnemy(ctx, e) {
   const s = e.r / 12;
   const facing = game.player && game.player.x < e.x ? -1 : 1;
-  const walk = game.time * (e.type === 'brute' ? 6 : 9) + e.phase;
   const hit = e.hit > 0;
+
+  // Draw dash telegraph under dasher/boss before body
+  if ((e.type === 'dasher' || e.type === 'boss') && e.telegraph > 0) {
+    drawDashTelegraph(ctx, e);
+  }
+
+  if (e.type === 'boss') {
+    drawBoss(ctx, e, s, facing, hit);
+    return;
+  }
+
+  if (e.type === 'spitter') {
+    const walk = game.time * 8.5 + (e.phase || 0);
+    const slim = s * 0.92;
+    drawBlockyHuman(ctx, {
+      x: e.x,
+      y: e.y,
+      s: slim,
+      facing,
+      walk,
+      moving: true,
+      aimAngle: 0,
+      skin: hit ? '#e8ffbe' : '#88d94b',
+      skinShade: hit ? '#c7eb8d' : '#589e2e',
+      hair: hit ? '#e8ffbe' : '#2c5e28',
+      shirt: hit ? '#e8ffbe' : '#2c5e28',
+      shirtShade: hit ? '#c7eb8d' : '#1d401b',
+      pants: '#243a24',
+      pantsBack: '#182819',
+      shoe: '#1a201d',
+      eyeBg: null,
+      eyeIris: '#c8ff6b',
+      glow: '#88d94b',
+      weaponId: 'hands',
+      punch: 0,
+      zombie: true
+    });
+
+    // Glowing acid visor & telegraph charge ring
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.scale(facing, 1);
+    ctx.shadowColor = '#b4ff5c';
+    ctx.shadowBlur = 9;
+    ctx.fillStyle = '#c8ff6b';
+    ctx.fillRect(0.6 * slim, -13 * slim, 5.4 * slim, 2.4 * slim);
+
+    if (e.telegraph > 0) {
+      const charge = 0.6 + 0.4 * Math.sin(game.time * 30);
+      ctx.strokeStyle = `rgba(180, 255, 92, ${0.55 + 0.4 * charge})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(4 * slim, -9 * slim, (7 + charge * 4) * slim, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(180, 255, 92, ${0.35 + 0.3 * charge})`;
+      ctx.beginPath();
+      ctx.arc(6 * slim, -6 * slim, 3.2 * slim, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (e.type === 'dasher') {
+    const walk = game.time * 13 + (e.phase || 0);
+    drawBlockyHuman(ctx, {
+      x: e.x,
+      y: e.y,
+      s,
+      facing,
+      walk,
+      moving: true,
+      aimAngle: 0,
+      skin: hit ? '#ffc2ce' : '#d9415d',
+      skinShade: hit ? '#eb94a6' : '#8c2237',
+      hair: hit ? '#ffc2ce' : '#24171d',
+      shirt: hit ? '#ffc2ce' : '#24171d',
+      shirtShade: hit ? '#eb94a6' : '#160d12',
+      pants: '#1c1319',
+      pantsBack: '#120b10',
+      shoe: '#2e1620',
+      eyeBg: null,
+      eyeIris: '#ffb84d',
+      glow: '#ff476f',
+      weaponId: 'hands',
+      punch: 0,
+      zombie: true
+    });
+
+    // Jagged stalker fins & glowing amber eyes
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.scale(facing, 1);
+    ctx.fillStyle = hit ? '#ffd6de' : '#d9415d';
+    // Swept head crest
+    ctx.beginPath();
+    ctx.moveTo(-6 * s, -16 * s);
+    ctx.lineTo(-10.5 * s, -20 * s);
+    ctx.lineTo(-2 * s, -17.5 * s);
+    ctx.closePath();
+    ctx.fill();
+    // Jagged back-shoulder spike
+    ctx.beginPath();
+    ctx.moveTo(-4 * s, -5 * s);
+    ctx.lineTo(-9.5 * s, -9.5 * s);
+    ctx.lineTo(-3 * s, -1.5 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing amber eyes
+    ctx.shadowColor = '#ffb84d';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#ffd05b';
+    ctx.fillRect(1.3 * s, -12.7 * s, 2 * s, 2.2 * s);
+    ctx.fillRect(4.3 * s, -12.7 * s, 2 * s, 2.2 * s);
+    ctx.restore();
+  } else {
+    const walk = game.time * (e.type === 'brute' ? 6 : 9) + (e.phase || 0);
+    drawBlockyHuman(ctx, {
+      x: e.x,
+      y: e.y,
+      s,
+      facing,
+      walk,
+      moving: true,
+      aimAngle: 0,
+      skin: hit ? '#f3c79a' : e.type === 'brute' ? '#ad594b' : '#769c68',
+      skinShade: hit ? '#d9a679' : e.type === 'brute' ? '#874136' : '#5b7c4f',
+      hair: hit ? '#f3c79a' : e.type === 'brute' ? '#3b1f1c' : '#354d2e',
+      shirt: hit ? '#f3c79a' : e.type === 'brute' ? '#4a2c2a' : '#3b8588',
+      shirtShade: hit ? '#d9a679' : e.type === 'brute' ? '#331d1b' : '#296163',
+      pants: e.type === 'brute' ? '#2b2429' : '#3e3a6e',
+      pantsBack: e.type === 'brute' ? '#1e191d' : '#2d2a52',
+      shoe: '#1f2329',
+      eyeBg: null,
+      eyeIris: e.type === 'brute' ? '#ffd081' : '#1b2419',
+      glow: e.type === 'brute' ? '#f65e4a' : '#8bc66d',
+      weaponId: 'hands',
+      punch: 0,
+      zombie: true
+    });
+  }
+
+  if (e.hp < e.maxhp) {
+    const w = 20 * s;
+    ctx.fillStyle = '#20272a';
+    ctx.fillRect(e.x - w / 2, e.y - 22 * s, w, 3);
+    ctx.fillStyle = e.type === 'spitter' ? '#a7eb72' : e.type === 'dasher' ? '#ff476f' : '#f17857';
+    ctx.fillRect(e.x - w / 2, e.y - 22 * s, (w * e.hp) / e.maxhp, 3);
+  }
+}
+
+function drawBoss(ctx, e, s, facing, hit) {
+  const walk = game.time * 5.2 + (e.phase || 0);
+  const pulse = 0.6 + 0.4 * Math.sin(game.time * (e.enraged ? 16 : 6));
+
+  // Enraged aura underneath
+  if (e.enraged) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, e.r * 1.9);
+    grad.addColorStop(0, `rgba(255, 71, 111, ${0.28 * pulse})`);
+    grad.addColorStop(0.6, `rgba(255, 110, 56, ${0.14 * pulse})`);
+    grad.addColorStop(1, 'rgba(255, 71, 111, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, e.r * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.shadowColor = '#ff476f';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = `rgba(255, 71, 111, ${0.55 + 0.35 * pulse})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 15.5 * s, 14 * s + pulse * 4, 5.2 * s + pulse * 1.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Base juggernaut frame
   drawBlockyHuman(ctx, {
     x: e.x,
     y: e.y,
@@ -588,28 +945,60 @@ function drawEnemy(ctx, e) {
     walk,
     moving: true,
     aimAngle: 0,
-    skin: hit ? '#f3c79a' : e.type === 'brute' ? '#ad594b' : '#769c68',
-    skinShade: hit ? '#d9a679' : e.type === 'brute' ? '#874136' : '#5b7c4f',
-    hair: hit ? '#f3c79a' : e.type === 'brute' ? '#3b1f1c' : '#354d2e',
-    shirt: hit ? '#f3c79a' : e.type === 'brute' ? '#4a2c2a' : '#3b8588',
-    shirtShade: hit ? '#d9a679' : e.type === 'brute' ? '#331d1b' : '#296163',
-    pants: e.type === 'brute' ? '#2b2429' : '#3e3a6e',
-    pantsBack: e.type === 'brute' ? '#1e191d' : '#2d2a52',
-    shoe: '#1f2329',
+    skin: hit ? '#ffd4dc' : '#3a4550',
+    skinShade: hit ? '#e8aab8' : '#242c34',
+    hair: hit ? '#ffffff' : '#1b2229',
+    shirt: hit ? '#ffd4dc' : '#2c353f',
+    shirtShade: hit ? '#e8aab8' : '#1c232b',
+    pants: '#222830',
+    pantsBack: '#171c22',
+    shoe: '#14181d',
     eyeBg: null,
-    eyeIris: e.type === 'brute' ? '#ffd081' : '#1b2419',
-    glow: e.type === 'brute' ? '#f65e4a' : '#8bc66d',
+    eyeIris: '#ff476f',
+    glow: e.enraged ? '#ff476f' : '#ff6038',
     weaponId: 'hands',
     punch: 0,
     zombie: true
   });
-  if (e.hp < e.maxhp) {
-    const w = 20 * s;
-    ctx.fillStyle = '#20272a';
-    ctx.fillRect(e.x - w / 2, e.y - 22 * s, w, 3);
-    ctx.fillStyle = '#f17857';
-    ctx.fillRect(e.x - w / 2, e.y - 22 * s, (w * e.hp) / e.maxhp, 3);
-  }
+
+  // Mech armor overlays: heavy shoulder plates, crimson visor, glowing chest core
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  ctx.scale(facing, 1);
+
+  // Heavy shoulder plates
+  ctx.fillStyle = hit ? '#ffffff' : '#37424d';
+  ctx.fillRect(-7.2 * s, -7.2 * s, 4.6 * s, 6.2 * s);
+  ctx.fillRect(2.6 * s, -7.2 * s, 4.6 * s, 6.2 * s);
+  ctx.fillStyle = e.enraged ? '#ff476f' : '#ff6038';
+  ctx.fillRect(-7.2 * s, -7.2 * s, 4.6 * s, 1.5 * s);
+  ctx.fillRect(2.6 * s, -7.2 * s, 4.6 * s, 1.5 * s);
+  ctx.strokeStyle = '#00000066';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-7.2 * s + 0.5, -7.2 * s + 0.5, 4.6 * s - 1, 6.2 * s - 1);
+  ctx.strokeRect(2.6 * s + 0.5, -7.2 * s + 0.5, 4.6 * s - 1, 6.2 * s - 1);
+
+  // Armored crimson visor strip
+  ctx.shadowColor = '#ff476f';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = e.enraged ? '#ffd05b' : '#ff476f';
+  ctx.fillRect(0.2 * s, -13.2 * s, 5.8 * s, 2.5 * s);
+
+  // Glowing crimson reactor core on chest
+  ctx.shadowColor = '#ff476f';
+  ctx.shadowBlur = e.enraged ? 16 : 10;
+  ctx.fillStyle = '#ff476f';
+  ctx.beginPath();
+  ctx.arc(0.4 * s, -0.5 * s, (2.4 + pulse * 0.45) * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#ffe6ec';
+  ctx.beginPath();
+  ctx.arc(0.4 * s, -0.5 * s, 1.15 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
 }
 
 function hexToRgba(hex, alpha) {

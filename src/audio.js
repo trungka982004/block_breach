@@ -92,3 +92,70 @@ export function playCorePickupSfx() {
   sfx(660, 0.07, 'sine', 0.032);
   setTimeout(() => sfx(990, 0.09, 'sine', 0.028), 45);
 }
+
+export function playDashSfx() {
+  if (!runtime.sound) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(520, now);
+    o.frequency.exponentialRampToValueAtTime(210, now + 0.13);
+    g.gain.setValueAtTime(0.04, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.15);
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+export function playEnemyShotSfx() {
+  if (!runtime.sound) return;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(340, now);
+    o.frequency.exponentialRampToValueAtTime(150, now + 0.09);
+    g.gain.setValueAtTime(0.028, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    o.connect(g);
+    g.connect(ctx.destination);
+    o.start(now);
+    o.stop(now + 0.11);
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+export function playBossSpawnSfx() {
+  if (!runtime.sound) return;
+  const notes = [110, 92, 73];
+  notes.forEach((freq, idx) => {
+    setTimeout(() => {
+      sfx(freq, idx === notes.length - 1 ? 0.42 : 0.18, 'sawtooth', 0.055);
+    }, idx * 140);
+  });
+}
+
+export function playHitPlayerSfx() {
+  if (!runtime.sound) return;
+  sfx(95, 0.11, 'sawtooth', 0.04);
+  setTimeout(() => sfx(62, 0.09, 'square', 0.03), 30);
+}
+
+export function playComboSfx(combo = 2) {
+  if (!runtime.sound) return;
+  const base = Math.min(880, 420 + combo * 38);
+  sfx(base, 0.08, 'triangle', 0.032);
+  setTimeout(() => sfx(base * 1.25, 0.11, 'sine', 0.03), 50);
+}

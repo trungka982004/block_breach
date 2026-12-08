@@ -1,6 +1,23 @@
-import { WEAPONS, SECTORS, OVERDRIVE_CONFIG, BARREL_CONFIG } from './config.js';
+import {
+  WEAPONS,
+  SECTORS,
+  ENEMY_CONFIG,
+  COMBO_CONFIG,
+  OVERDRIVE_CONFIG,
+  BARREL_CONFIG,
+} from './config.js';
 import { game, runtime, keys, mouse } from './state.js';
-import { sfx, playExplosionSfx, playOverdriveSfx, playCorePickupSfx } from './audio.js';
+import {
+  sfx,
+  playExplosionSfx,
+  playOverdriveSfx,
+  playCorePickupSfx,
+  playDashSfx,
+  playEnemyShotSfx,
+  playBossSpawnSfx,
+  playHitPlayerSfx,
+  playComboSfx,
+} from './audio.js';
 import { ui, toast, syncHud, renderTelemetry } from './ui.js';
 import { openShop } from './shop.js';
 
@@ -21,6 +38,19 @@ export function addParticle(x, y, color, n = 7) {
       size: 2 + Math.random() * 3,
     });
   }
+}
+
+export function addPopup(x, y, text, color = '#fff', size = 12) {
+  game.popups.push({
+    x,
+    y,
+    vy: -34,
+    text,
+    color,
+    size,
+    t: 0.75,
+    maxT: 0.75,
+  });
 }
 
 export function equipWeapon(id, notify = false) {
@@ -93,10 +123,41 @@ function spawnBarrels() {
   }
 }
 
+function isBossWave() {
+  if (game.gameMode === 'tournament') {
+    return Boolean(SECTORS[game.wave - 1]?.boss);
+  }
+  return game.wave > 0 && game.wave % 5 === 0;
+}
+
+function spawnBoss() {
+  const cfg = ENEMY_CONFIG.boss;
+  const hp = cfg.hpBase + game.wave * 4;
+  game.enemies.push({
+    x: runtime.W / 2,
+    y: -28,
+    r: cfg.radius,
+    speed: cfg.speed,
+    hp,
+    maxhp: hp,
+    type: 'boss',
+    name: cfg.name,
+    hit: 0,
+    phase: 0,
+    fireCd: 1.2,
+    chargeCd: cfg.chargeCd,
+    telegraph: 0,
+    dashTime: 0,
+    dashAngle: Math.PI / 2,
+    enraged: false,
+  });
+}
+
 export function startWave() {
   game.wave++;
   game.kills = 0;
   game.spawnTimer = 0;
+  game.enemyBullets = [];
   runtime.mode = 'playing';
   ui.objective.textContent = 'ELIMINATE ALL HOSTILES';
 
@@ -118,34 +179,109 @@ export function startWave() {
   }
 
   spawnBarrels();
+
+  if (isBossWave()) {
+    spawnBoss();
+    playBossSpawnSfx();
+    ui.objective.textContent = `DEFEAT ${ENEMY_CONFIG.boss.name}`;
+    toast(`WARNING: ${ENEMY_CONFIG.boss.name} DETECTED!`);
+  }
+
   syncHud();
 }
 
-function spawnEnemy() {
+function spawnEnemy(forcedType = null) {
   const W = runtime.W;
   const H = runtime.H;
   const side = Math.floor(Math.random() * 4);
   const pad = 30;
   const x = side === 0 ? -pad : side === 1 ? W + pad : Math.random() * W;
   const y = side === 2 ? -pad : side === 3 ? H + pad : Math.random() * H;
-  const bruteChance = game.gameMode === 'tournament'
-    ? SECTORS[game.wave - 1].bruteChance
-    : (game.wave > 2 ? Math.min(0.36, game.wave * 0.045) : 0);
-  const type = Math.random() < bruteChance ? 'brute' : 'infected';
-  const hp = type === 'brute' ? 3 + Math.floor(game.wave / 4) : 1 + Math.floor(game.wave / 6);
 
-  game.enemies.push({
-    x,
-    y,
-    r: (type === 'brute' ? 17 : 12) + Math.min(game.wave * 0.35, 5),
-    speed: (type === 'brute' ? 36 : 48) + Math.min(game.wave * 2, 25),
-    hp,
-    maxhp: hp,
-    type,
-    hit: 0,
-    phase: Math.random() * 6.28,
-  });
-  game.spawnLeft--;
+  let type = forcedType;
+  if (!type) {
+    let bruteChance = 0;
+    let spitterChance = 0;
+    let dasherChance = 0;
+
+    if (game.gameMode === 'tournament') {
+      const sec = SECTORS[game.wave - 1] || SECTORS[0];
+      bruteChance = sec.bruteChance || 0;
+      spitterChance = sec.spitterChance || 0;
+      dasherChance = sec.dasherChance || 0;
+    } else {
+      spitterChance = game.wave >= 2 ? Math.min(0.26, 0.14 + game.wave * 0.015) : 0;
+      dasherChance = game.wave >= 3 ? Math.min(0.24, 0.1 + game.wave * 0.015) : 0;
+      bruteChance = game.wave > 2 ? Math.min(0.32, game.wave * 0.04) : 0;
+    }
+
+    const roll = Math.random();
+    if (roll < dasherChance) {
+      type = 'dasher';
+    } else if (roll < dasherChance + spitterChance) {
+      type = 'spitter';
+    } else if (roll < dasherChance + spitterChance + bruteChance) {
+      type = 'brute';
+    } else {
+      type = 'infected';
+    }
+  }
+
+  let enemy;
+  if (type === 'spitter') {
+    const cfg = ENEMY_CONFIG.spitter;
+    const hp = cfg.hpBase + Math.floor(game.wave / 5);
+    enemy = {
+      x,
+      y,
+      r: 12 + Math.min(game.wave * 0.25, 3),
+      speed: cfg.speed + Math.min(game.wave * 1.5, 16),
+      hp,
+      maxhp: hp,
+      type: 'spitter',
+      hit: 0,
+      phase: Math.random() * 6.28,
+      fireCd: 0.9 + Math.random() * 0.8,
+      telegraph: 0,
+      aimAngle: 0,
+    };
+  } else if (type === 'dasher') {
+    const cfg = ENEMY_CONFIG.dasher;
+    const hp = cfg.hpBase + Math.floor(game.wave / 5);
+    enemy = {
+      x,
+      y,
+      r: 12 + Math.min(game.wave * 0.25, 3),
+      speed: cfg.speed + Math.min(game.wave * 1.5, 18),
+      hp,
+      maxhp: hp,
+      type: 'dasher',
+      hit: 0,
+      phase: Math.random() * 6.28,
+      cooldown: 0.8 + Math.random() * 0.8,
+      telegraph: 0,
+      dashTime: 0,
+      dashAngle: 0,
+    };
+  } else {
+    const hp = type === 'brute' ? 3 + Math.floor(game.wave / 4) : 1 + Math.floor(game.wave / 6);
+    enemy = {
+      x,
+      y,
+      r: (type === 'brute' ? 17 : 12) + Math.min(game.wave * 0.35, 5),
+      speed: (type === 'brute' ? 36 : 48) + Math.min(game.wave * 2, 25),
+      hp,
+      maxhp: hp,
+      type,
+      hit: 0,
+      phase: Math.random() * 6.28,
+    };
+  }
+
+  game.enemies.push(enemy);
+  if (!forcedType) {
+    game.spawnLeft--;
+  }
 }
 
 function gainXp(amount) {
@@ -161,6 +297,7 @@ function gainXp(amount) {
     if (game.player) {
       addParticle(game.player.x, game.player.y, '#a7eb72', 14);
       addParticle(game.player.x, game.player.y, '#73e8ff', 10);
+      addPopup(game.player.x, game.player.y - 26, `LEVEL ${game.level}!`, '#a7eb72', 14);
     }
     toast(`LEVEL ${String(game.level).padStart(2, '0')} — +15 MAX HP & +15 MAX STAMINA`);
     sfx(520, 0.09, 'sine', 0.035);
@@ -168,35 +305,102 @@ function gainXp(amount) {
   }
 }
 
+function spawnCoreAt(x, y, value) {
+  const coreAngle = Math.random() * Math.PI * 2;
+  const coreSpeed = 32 + Math.random() * 44;
+  game.cores.push({
+    x,
+    y,
+    vx: Math.cos(coreAngle) * coreSpeed,
+    vy: Math.sin(coreAngle) * coreSpeed,
+    value,
+    life: OVERDRIVE_CONFIG.coreLife,
+    maxLife: OVERDRIVE_CONFIG.coreLife,
+    pulse: Math.random() * 6.28,
+  });
+}
+
 function kill(e, fromBarrel = false) {
   if (!game.enemies.includes(e)) return;
   game.enemies = game.enemies.filter(x => x !== e);
   game.kills++;
   game.totalKills++;
-  const reward = e.type === 'brute' ? 16 : 8;
+
+  game.combo++;
+  game.comboTimer = COMBO_CONFIG.window;
+  game.maxCombo = Math.max(game.maxCombo, game.combo);
+  game.stats.maxCombo = Math.max(game.stats.maxCombo, game.combo);
+
+  const comboMul = 1 + Math.min(COMBO_CONFIG.maxMul - 1, (game.combo - 1) * COMBO_CONFIG.step);
+
+  let baseReward = 8;
+  let baseXp = 15;
+  if (e.type === 'boss') {
+    baseReward = ENEMY_CONFIG.boss.reward;
+    baseXp = ENEMY_CONFIG.boss.xp;
+  } else if (e.type === 'dasher') {
+    baseReward = ENEMY_CONFIG.dasher.reward;
+    baseXp = ENEMY_CONFIG.dasher.xp;
+  } else if (e.type === 'spitter') {
+    baseReward = ENEMY_CONFIG.spitter.reward;
+    baseXp = ENEMY_CONFIG.spitter.xp;
+  } else if (e.type === 'brute') {
+    baseReward = 16;
+    baseXp = 35;
+  }
+
+  const reward = Math.round(baseReward * comboMul);
+  const xpGain = Math.round(baseXp * comboMul);
   game.cash += reward;
   game.stats.cashEarned += reward;
-  gainXp(e.type === 'brute' ? 35 : 15);
+  gainXp(xpGain);
 
   if (fromBarrel) {
     addEnergy(OVERDRIVE_CONFIG.barrelKillEnergy);
   }
 
-  const coreAngle = Math.random() * Math.PI * 2;
-  const coreSpeed = 32 + Math.random() * 38;
-  game.cores.push({
-    x: e.x,
-    y: e.y,
-    vx: Math.cos(coreAngle) * coreSpeed,
-    vy: Math.sin(coreAngle) * coreSpeed,
-    value: e.type === 'brute' ? OVERDRIVE_CONFIG.bruteCoreValue : OVERDRIVE_CONFIG.coreValue,
-    life: OVERDRIVE_CONFIG.coreLife,
-    maxLife: OVERDRIVE_CONFIG.coreLife,
-    pulse: Math.random() * 6.28,
-  });
+  addPopup(e.x, e.y - e.r - 4, `+¢${reward}`, '#ffd05b', 12);
 
-  addParticle(e.x, e.y, e.type === 'brute' ? '#f27847' : '#93b872', 14);
-  sfx(110, 0.13, 'triangle', 0.025);
+  if (game.combo === 3 || game.combo === 5 || (game.combo >= 10 && game.combo % 5 === 0)) {
+    playComboSfx(game.combo);
+    addPopup(e.x, e.y - e.r - 20, `x${game.combo} STREAK!`, '#ffd05b', 14);
+  }
+
+  if (e.type === 'boss') {
+    game.stats.bossesDefeated++;
+    runtime.shake = Math.max(runtime.shake, 14);
+    playExplosionSfx();
+    game.shockwaves.push({
+      x: e.x,
+      y: e.y,
+      r: 18,
+      startR: 18,
+      maxR: 185,
+      t: 0.45,
+      maxT: 0.45,
+      color: '#ff476f',
+    });
+    addParticle(e.x, e.y, '#ff476f', 24);
+    addParticle(e.x, e.y, '#ffd081', 18);
+    addParticle(e.x, e.y, '#58e8ff', 14);
+    addPopup(e.x, e.y - 24, `${e.name || 'WARDEN'} DESTROYED!`, '#ffd05b', 15);
+    for (let i = 0; i < 4; i++) {
+      spawnCoreAt(e.x, e.y, OVERDRIVE_CONFIG.bruteCoreValue);
+    }
+  } else {
+    const coreVal = e.type === 'brute' ? OVERDRIVE_CONFIG.bruteCoreValue : OVERDRIVE_CONFIG.coreValue;
+    spawnCoreAt(e.x, e.y, coreVal);
+    const deathColor = e.type === 'spitter'
+      ? '#88d94b'
+      : e.type === 'dasher'
+        ? '#d9415d'
+        : e.type === 'brute'
+          ? '#f27847'
+          : '#93b872';
+    addParticle(e.x, e.y, deathColor, 14);
+    sfx(110, 0.13, 'triangle', 0.025);
+  }
+
   syncHud();
 }
 
@@ -223,6 +427,7 @@ function detonateBarrel(barrel) {
   addParticle(barrel.x, barrel.y, '#ff6038', 16);
   addParticle(barrel.x, barrel.y, '#ffd081', 12);
   addParticle(barrel.x, barrel.y, '#ff3b30', 10);
+  addPopup(barrel.x, barrel.y - 12, 'BOOM!', '#ff6d38', 14);
 
   const dmg = BARREL_CONFIG.enemyDamage * (game.overdrive > 0 ? OVERDRIVE_CONFIG.damageMul : 1);
   const targets = [...game.enemies];
@@ -238,11 +443,12 @@ function detonateBarrel(barrel) {
 
       const nx = dist > 0.001 ? dx / dist : Math.cos(Math.random() * Math.PI * 2);
       const ny = dist > 0.001 ? dy / dist : Math.sin(Math.random() * Math.PI * 2);
-      const force = 52 * (1 - dist / (BARREL_CONFIG.blastRadius + e.r + 24));
+      const force = (e.type === 'boss' ? 18 : 52) * (1 - dist / (BARREL_CONFIG.blastRadius + e.r + 24));
       e.x = Math.max(24, Math.min(runtime.W - 24, e.x + nx * force));
       e.y = Math.max(24, Math.min(runtime.H - 24, e.y + ny * force));
 
       addParticle(e.x, e.y, '#ff8d48', 6);
+      addPopup(e.x, e.y - e.r, `-${Math.round(dmg)}`, '#ff9a3d', 12);
       if (e.hp <= 0) kill(e, true);
     }
   }
@@ -267,7 +473,8 @@ function detonateBarrel(barrel) {
     game.health -= taken;
     game.stats.dmgTaken += taken;
     p.invuln = 0.45;
-    sfx(90, 0.14, 'sawtooth', 0.035);
+    playHitPlayerSfx();
+    addPopup(p.x, p.y - 18, `-${taken}`, '#ff476f', 12);
     if (game.health <= 0) {
       game.health = 0;
       endRun();
@@ -279,6 +486,8 @@ export function dash() {
   const p = game.player;
   if (runtime.mode !== 'playing' || !p || game.stamina < 35 || p.dash > 0) return;
 
+  const startX = p.x;
+  const startY = p.y;
   let dx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
   let dy = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
   if (!dx && !dy) {
@@ -293,8 +502,20 @@ export function dash() {
   p.invuln = 0.38;
   p.dash = 0.55;
   game.stamina -= 35;
+
+  for (let i = 0; i < 3; i++) {
+    const frac = i / 3;
+    game.afterimages.push({
+      x: startX + (p.x - startX) * frac,
+      y: startY + (p.y - startY) * frac,
+      angle: p.angle,
+      t: 0.22 - i * 0.03,
+      maxT: 0.22,
+    });
+  }
+
   addParticle(p.x, p.y, game.overdrive > 0 ? '#58e8ff' : '#ff936b', 11);
-  sfx(420, 0.12, 'sine', 0.035);
+  playDashSfx();
 }
 
 export function activateOverdrive() {
@@ -320,6 +541,7 @@ export function activateOverdrive() {
 
   addParticle(p.x, p.y, '#58e8ff', 16);
   addParticle(p.x, p.y, '#ffd081', 10);
+  addPopup(p.x, p.y - 24, 'OVERDRIVE!', '#58e8ff', 14);
   playOverdriveSfx();
   toast('OVERDRIVE ENGAGED — MAX FIREPOWER!');
   syncHud();
@@ -388,6 +610,11 @@ export function updateCombat(dt, canvas) {
   if (game.overdrive > 0) {
     game.overdrive = Math.max(0, game.overdrive - dt);
   }
+  if (game.comboTimer > 0) {
+    game.comboTimer = Math.max(0, game.comboTimer - dt);
+    if (game.comboTimer <= 0) game.combo = 0;
+  }
+
   const isOverdrive = game.overdrive > 0;
   const speedMul = isOverdrive ? OVERDRIVE_CONFIG.speedMul : 1;
   const staminaRegenMul = isOverdrive ? OVERDRIVE_CONFIG.staminaRegenMul : 1;
@@ -467,6 +694,13 @@ export function updateCombat(dt, canvas) {
         game.stats.dmgDealt += b.damage;
         addEnergy(OVERDRIVE_CONFIG.hitEnergy);
         addParticle(b.x, b.y, b.overdrive ? '#73f0ff' : '#ff684c', 4);
+        addPopup(
+          e.x + (Math.random() - 0.5) * 12,
+          e.y - e.r,
+          `${Math.round(b.damage * 10) / 10}`,
+          b.overdrive ? '#73f0ff' : '#ffe4b5',
+          11
+        );
         if (e.hp <= 0) kill(e);
         break;
       }
@@ -505,20 +739,179 @@ export function updateCombat(dt, canvas) {
 
   if (runtime.mode !== 'playing') return;
 
-  for (const e of game.enemies) {
+  const activeEnemies = [...game.enemies];
+  for (const e of activeEnemies) {
+    if (e.hp <= 0) continue;
     e.hit = Math.max(0, e.hit - dt);
     const a = Math.atan2(p.y - e.y, p.x - e.x);
     const d = Math.hypot(p.x - e.x, p.y - e.y);
-    if (d > e.r + p.r + 3) {
+
+    if (e.type === 'spitter') {
+      const cfg = ENEMY_CONFIG.spitter;
+      if (e.telegraph > 0) {
+        e.telegraph -= dt;
+        e.aimAngle = a;
+        if (e.telegraph <= 0) {
+          game.enemyBullets.push({
+            x: e.x + Math.cos(a) * (e.r + 4),
+            y: e.y + Math.sin(a) * (e.r + 4),
+            vx: Math.cos(a) * cfg.projSpeed,
+            vy: Math.sin(a) * cfg.projSpeed,
+            r: 5,
+            life: 2.6,
+            damage: cfg.projDmg,
+            color: '#b4ff5c',
+          });
+          playEnemyShotSfx();
+          e.fireCd = cfg.fireCd;
+        }
+      } else {
+        if (d > cfg.rangeMax) {
+          e.x += Math.cos(a) * e.speed * dt;
+          e.y += Math.sin(a) * e.speed * dt;
+        } else if (d < cfg.rangeMin) {
+          e.x -= Math.cos(a) * e.speed * 0.65 * dt;
+          e.y -= Math.sin(a) * e.speed * 0.65 * dt;
+          e.x = Math.max(24, Math.min(W - 24, e.x));
+          e.y = Math.max(24, Math.min(H - 24, e.y));
+        }
+        e.fireCd -= dt;
+        if (e.fireCd <= 0 && d < 420) {
+          e.telegraph = 0.35;
+          e.aimAngle = a;
+        }
+      }
+    } else if (e.type === 'dasher') {
+      const cfg = ENEMY_CONFIG.dasher;
+      if (e.dashTime > 0) {
+        e.dashTime -= dt;
+        e.x += Math.cos(e.dashAngle) * cfg.dashSpeed * dt;
+        e.y += Math.sin(e.dashAngle) * cfg.dashSpeed * dt;
+        e.x = Math.max(20, Math.min(W - 20, e.x));
+        e.y = Math.max(20, Math.min(H - 20, e.y));
+        if (e.dashTime <= 0) {
+          e.cooldown = cfg.cooldown;
+        }
+      } else if (e.telegraph > 0) {
+        e.telegraph -= dt;
+        if (e.telegraph <= 0) {
+          e.dashTime = cfg.dashTime;
+        }
+      } else {
+        e.cooldown = Math.max(0, (e.cooldown || 0) - dt);
+        if (d > e.r + p.r + 3) {
+          e.x += Math.cos(a) * e.speed * dt;
+          e.y += Math.sin(a) * e.speed * dt;
+        }
+        if (d <= cfg.chargeRange && e.cooldown <= 0) {
+          e.telegraph = cfg.telegraphTime;
+          e.dashAngle = a;
+        }
+      }
+    } else if (e.type === 'boss') {
+      const cfg = ENEMY_CONFIG.boss;
+      if (!e.enraged && e.hp <= e.maxhp * 0.5) {
+        e.enraged = true;
+        e.speed = cfg.speed * 1.25;
+        runtime.shake = Math.max(runtime.shake, 10);
+        game.shockwaves.push({
+          x: e.x,
+          y: e.y,
+          r: 18,
+          startR: 18,
+          maxR: 170,
+          t: 0.4,
+          maxT: 0.4,
+          color: '#ff476f',
+        });
+        spawnEnemy('infected');
+        spawnEnemy('spitter');
+        spawnEnemy('dasher');
+        playBossSpawnSfx();
+        toast(`${e.name || 'WARDEN MK-V'} ENRAGED!`);
+        addPopup(e.x, e.y - e.r - 10, 'ENRAGED!', '#ff476f', 15);
+      }
+
+      if (e.dashTime > 0) {
+        e.dashTime -= dt;
+        const slamSpeed = e.enraged ? 380 : 330;
+        e.x += Math.cos(e.dashAngle) * slamSpeed * dt;
+        e.y += Math.sin(e.dashAngle) * slamSpeed * dt;
+        e.x = Math.max(30, Math.min(W - 30, e.x));
+        e.y = Math.max(30, Math.min(H - 30, e.y));
+        if (e.dashTime <= 0) {
+          e.chargeCd = e.enraged ? cfg.chargeCd * 0.78 : cfg.chargeCd;
+          game.shockwaves.push({
+            x: e.x,
+            y: e.y,
+            r: 14,
+            startR: 14,
+            maxR: 95,
+            t: 0.25,
+            maxT: 0.25,
+            color: '#ff476f',
+          });
+        }
+      } else if (e.telegraph > 0) {
+        e.telegraph -= dt;
+        if (e.telegraph <= 0) {
+          e.dashTime = 0.34;
+        }
+      } else {
+        if (d > e.r + p.r + 3) {
+          e.x += Math.cos(a) * e.speed * dt;
+          e.y += Math.sin(a) * e.speed * dt;
+        }
+        e.fireCd -= dt;
+        e.chargeCd -= dt;
+        if (e.chargeCd <= 0 && d < 360) {
+          e.telegraph = 0.55;
+          e.dashAngle = a;
+        } else if (e.fireCd <= 0) {
+          const spreadStep = 0.22;
+          const projSpeed = e.enraged ? 275 : 240;
+          for (let i = -2; i <= 2; i++) {
+            const va = a + i * spreadStep;
+            game.enemyBullets.push({
+              x: e.x + Math.cos(va) * (e.r + 4),
+              y: e.y + Math.sin(va) * (e.r + 4),
+              vx: Math.cos(va) * projSpeed,
+              vy: Math.sin(va) * projSpeed,
+              r: 6,
+              life: 2.8,
+              damage: 14,
+              color: '#ff476f',
+            });
+          }
+          playEnemyShotSfx();
+          e.fireCd = e.enraged ? cfg.fireCd * 0.78 : cfg.fireCd;
+        }
+      }
+    } else if (d > e.r + p.r + 3) {
       e.x += Math.cos(a) * e.speed * dt;
       e.y += Math.sin(a) * e.speed * dt;
-    } else if (p.invuln <= 0) {
-      const taken = (e.type === 'brute' ? 17 : 9) * dt;
+    }
+
+    const contactDist = Math.hypot(p.x - e.x, p.y - e.y);
+    if (contactDist <= e.r + p.r + 3 && p.invuln <= 0) {
+      const isLunge = (e.type === 'dasher' || e.type === 'boss') && e.dashTime > 0;
+      const taken = isLunge
+        ? ENEMY_CONFIG[e.type].contactDmg
+        : (e.type === 'boss'
+          ? ENEMY_CONFIG.boss.contactDmg
+          : e.type === 'dasher'
+            ? ENEMY_CONFIG.dasher.contactDmg
+            : e.type === 'brute'
+              ? 17
+              : 9) * dt;
       game.health -= taken;
       game.stats.dmgTaken += taken;
-      p.invuln = 0.12;
-      runtime.shake = Math.max(runtime.shake, 5);
-      sfx(90, 0.1, 'sawtooth', 0.025);
+      p.invuln = isLunge ? 0.35 : 0.12;
+      runtime.shake = Math.max(runtime.shake, isLunge ? 8 : 5);
+      playHitPlayerSfx();
+      if (isLunge) {
+        addPopup(p.x, p.y - 18, `-${Math.round(taken)}`, '#ff476f', 12);
+      }
       if (game.health <= 0) {
         game.health = 0;
         endRun();
@@ -527,12 +920,36 @@ export function updateCombat(dt, canvas) {
     }
   }
 
+  for (const b of game.enemyBullets) {
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.life -= dt;
+    if (b.life > 0 && p.invuln <= 0 && Math.hypot(p.x - b.x, p.y - b.y) < b.r + p.r - 2) {
+      b.life = 0;
+      game.health -= b.damage;
+      game.stats.dmgTaken += b.damage;
+      p.invuln = 0.25;
+      runtime.shake = Math.max(runtime.shake, 6);
+      playHitPlayerSfx();
+      addParticle(p.x, p.y, b.color || '#ff476f', 8);
+      addPopup(p.x, p.y - 18, `-${Math.round(b.damage)}`, '#ff476f', 12);
+      if (game.health <= 0) {
+        game.health = 0;
+        endRun();
+        return;
+      }
+    }
+  }
+  game.enemyBullets = game.enemyBullets.filter(
+    b => b.life > 0 && b.x > -30 && b.x < W + 30 && b.y > -30 && b.y < H + 30
+  );
+
   if (!game.hasGun && mouse.down && performance.now() - runtime.lastShot > fireInterval) {
     const enemyTarget = game.enemies.find(e => {
       const ex = e.x - p.x;
       const ey = e.y - p.y;
       const d = Math.hypot(ex, ey);
-      return d > 0 && d < 47 && (Math.cos(p.angle) * ex) / d + (Math.sin(p.angle) * ey) / d > 0.45;
+      return d > 0 && d < 47 + (e.type === 'boss' ? 14 : 0) && (Math.cos(p.angle) * ex) / d + (Math.sin(p.angle) * ey) / d > 0.45;
     });
 
     if (enemyTarget) {
@@ -545,6 +962,7 @@ export function updateCombat(dt, canvas) {
       game.stats.dmgDealt += dmg;
       addEnergy(OVERDRIVE_CONFIG.hitEnergy);
       addParticle(enemyTarget.x, enemyTarget.y, isOverdrive ? '#73f0ff' : '#f8a561', 6);
+      addPopup(enemyTarget.x, enemyTarget.y - enemyTarget.r, `${Math.round(dmg * 10) / 10}`, isOverdrive ? '#73f0ff' : '#ffe4b5', 11);
       sfx(110, 0.08, 'triangle', 0.035);
       if (enemyTarget.hp <= 0) kill(enemyTarget);
     } else {
@@ -595,8 +1013,10 @@ export function updateCombat(dt, canvas) {
     if (Math.hypot(p.x - c.x, p.y - c.y) < OVERDRIVE_CONFIG.collectRadius) {
       if (game.overdrive <= 0) {
         addEnergy(c.value);
+        addPopup(c.x, c.y - 10, `+${c.value} NRG`, '#58e8ff', 11);
       } else {
         game.overdrive = Math.min(game.overdriveDuration, game.overdrive + 0.45);
+        addPopup(c.x, c.y - 10, '+0.45s OD', '#58e8ff', 11);
       }
       addParticle(c.x, c.y, '#58e8ff', 6);
       addParticle(c.x, c.y, '#ffd081', 4);
@@ -624,6 +1044,17 @@ export function updateCombat(dt, canvas) {
     q.t -= dt;
   }
   game.particles = game.particles.filter(q => q.t > 0);
+
+  for (const pop of game.popups) {
+    pop.y += pop.vy * dt;
+    pop.t -= dt;
+  }
+  game.popups = game.popups.filter(pop => pop.t > 0);
+
+  for (const a of game.afterimages) {
+    a.t -= dt;
+  }
+  game.afterimages = game.afterimages.filter(a => a.t > 0);
 
   runtime.shake = Math.max(0, runtime.shake - dt * 18);
 
