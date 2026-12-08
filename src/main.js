@@ -1,70 +1,143 @@
-const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d');
-const $=s=>document.querySelector(s);
-const ui={hud:$('#hud'),start:$('#startScreen'),shop:$('#shopScreen'),pause:$('#pauseScreen'),over:$('#gameOverScreen'),health:$('#healthFill'),healthText:$('#healthText'),stamina:$('#staminaFill'),staminaText:$('#staminaText'),cash:$('#cashText'),wave:$('#waveText'),waveSub:$('#waveSub'),waveLabel:$('#waveLabel'),weapon:$('#weaponName'),weaponCard:$('#weaponCard'),weaponSlots:$('#weaponSlots'),weaponStats:$('#weaponStats'),levelText:$('#levelText'),xpFill:$('#xpFill'),objective:$('#objectiveText'),toast:$('#toast'),runSummary:$('#runSummary'),telemetryGrid:$('#telemetryGrid'),shopCash:$('#shopCash'),shopGrid:$('#shopGrid'),topMetaText:$('#topMetaText'),overEyebrow:$('#overEyebrow'),overTitle:$('#overTitle'),tournamentWins:$('#tournamentWins')};
-const keys=new Set(),mouse={x:0,y:0,down:false};let W=1000,H=562,prev=0,mode='menu',sound=true,audio=null,lastShot=0,lastToast=0,shake=0,best=Number(localStorage.getItem('blockreach-best')||0),tournamentWins=Number(localStorage.getItem('blockreach-tournaments')||0);
-$('#bestScore').textContent=String(best).padStart(2,'0');
-ui.tournamentWins.textContent=String(tournamentWins).padStart(2,'0');
-const WEAPONS=[
- {id:'hands',key:'1',name:'BARE HANDS',fireRate:500,damageMul:1,spread:0,pellets:1,speed:0,color:'#ffd081'},
- {id:'sidearm',key:'2',name:'SERVICE PISTOL',fireRate:330,damageMul:1,spread:.055,pellets:1,speed:560,color:'#ffd081'},
- {id:'shotgun',key:'3',name:'SCATTERGUN',fireRate:620,damageMul:.65,spread:.34,pellets:5,speed:520,color:'#ff9a3d'},
- {id:'rifle',key:'4',name:'PULSE RIFLE',fireRate:145,damageMul:.85,spread:.04,pellets:1,speed:680,color:'#73e8ff'}
-];
-const SECTORS=[
- {name:'PERIMETER BREACH',count:6,bruteChance:0,spawnDelay:.95,accent:'#ff6038'},
- {name:'CARGO BAY',count:8,bruteChance:.15,spawnDelay:.85,accent:'#e6a132'},
- {name:'REACTOR CORE',count:10,bruteChance:.25,spawnDelay:.75,accent:'#38b6ff'},
- {name:'BIO LAB',count:12,bruteChance:.35,spawnDelay:.65,accent:'#a7eb72'},
- {name:'COMMAND DECK',count:14,bruteChance:.45,spawnDelay:.55,accent:'#ff476f'}
-];
-const game={player:null,enemies:[],bullets:[],particles:[],wave:0,cash:0,kills:0,totalKills:0,spawnLeft:0,spawnTimer:0,health:100,maxHealth:100,stamina:100,maxStamina:100,level:1,xp:0,xpNext:60,damage:1,rateMul:1,weapon:'BARE HANDS',weaponId:'hands',unlockedWeapons:['hands'],hasGun:false,upgrade:{},stats:null,time:0,gameMode:'tournament',accent:'#ff6038'};
-const shopItems=[
- {id:'sidearm',icon:'⌁',name:'SIDEARM [2]',desc:()=>'A reliable pistol. Finally, a little reach.',cost:40,repeatable:false},
- {id:'shotgun',icon:'❖',name:'SCATTERGUN [3]',desc:()=>'5-pellet spread blast for tight crowds.',cost:85,repeatable:false},
- {id:'rifle',icon:'⚡',name:'PULSE RIFLE [4]',desc:()=>'High-velocity rapid-fire energy rifle.',cost:115,repeatable:false},
- {id:'damage',icon:'✹',name:'HARDER HITS',val:t=>35+t*10,desc:v=>`Increase all weapon damage by ${v}%.`,cost:55,repeatable:true},
- {id:'health',icon:'♥',name:'FIELD DRESSING',val:t=>35+t*10,desc:v=>`Restore ${v} health.`,cost:35,repeatable:true},
- {id:'speed',icon:'»',name:'LIGHT FOOTED',val:t=>12+t*4,desc:v=>`Move ${v}% faster. Don’t get cornered.`,cost:45,repeatable:true},
- {id:'rapid',icon:'⟡',name:'QUICK HANDS',val:t=>Math.min(45,22+t*5),desc:v=>`Fire ${v}% faster with every weapon.`,cost:60,repeatable:true},
- {id:'maxhealth',icon:'✚',name:'EXTRA PLATING',val:t=>25+t*10,desc:v=>`Add ${v} max health and restore it.`,cost:75,repeatable:true}
-];
-function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);ctx.setTransform(d,0,0,d,0,0);W=r.width;H=r.height;if(game.player){game.player.x=Math.min(W-50,Math.max(50,game.player.x));game.player.y=Math.min(H-50,Math.max(50,game.player.y))}}
-new ResizeObserver(resize).observe(canvas);resize();
-function init(selectedMode=game.gameMode||'tournament'){Object.assign(game,{player:{x:W/2,y:H/2,r:14,angle:0,invuln:0,dash:0,walk:0,moving:false},enemies:[],bullets:[],particles:[],wave:0,cash:0,kills:0,totalKills:0,spawnLeft:0,spawnTimer:0,health:100,maxHealth:100,stamina:100,maxStamina:100,level:1,xp:0,xpNext:60,damage:1,rateMul:1,weapon:'BARE HANDS',weaponId:'hands',unlockedWeapons:['hands'],hasGun:false,upgrade:{},stats:{shots:0,hits:0,dmgDealt:0,dmgTaken:0,cashEarned:0,cashSpent:0,upgrades:0},time:0,gameMode:selectedMode,accent:'#ff6038'});mode='playing';ui.waveLabel.textContent=selectedMode==='tournament'?'SECTOR':'CURRENT WAVE';ui.start.classList.add('hidden');ui.shop.classList.add('hidden');ui.pause.classList.add('hidden');ui.over.classList.add('hidden');ui.hud.classList.remove('hidden');startWave();syncHud()}
-function equipWeapon(id,notify=false){if(!game.unlockedWeapons.includes(id))return;const w=WEAPONS.find(x=>x.id===id);if(!w)return;game.weaponId=w.id;game.weapon=w.name;game.hasGun=w.id!=='hands';if(notify)toast(`EQUIPPED: ${w.name} [${w.key}]`);syncHud()}
-function cycleWeapon(dir=1){if(game.unlockedWeapons.length<2)return;const idx=game.unlockedWeapons.indexOf(game.weaponId);const next=(idx+dir+game.unlockedWeapons.length)%game.unlockedWeapons.length;equipWeapon(game.unlockedWeapons[next],true)}
-function startWave(){game.wave++;game.kills=0;game.spawnTimer=0;mode='playing';ui.objective.textContent='ELIMINATE ALL HOSTILES';if(game.gameMode==='tournament'){const sec=SECTORS[game.wave-1];game.spawnLeft=sec.count;game.accent=sec.accent;ui.wave.textContent=`${String(game.wave).padStart(2,'0')}/05`;ui.waveSub.textContent=sec.name;ui.topMetaText.innerHTML=`TOURNAMENT <span class="meta-divider">/</span> SECTOR ${String(game.wave).padStart(2,'0')} OF 05`;toast(`SECTOR ${String(game.wave).padStart(2,'0')} / 05 — ${sec.name}`)}else{game.spawnLeft=4+game.wave*2;game.accent='#ff6038';ui.wave.textContent=String(game.wave).padStart(2,'0');ui.waveSub.textContent='INCOMING';ui.topMetaText.innerHTML='ENDLESS SURVIVAL <span class="meta-divider">/</span> SECTOR 07';toast(`WAVE ${String(game.wave).padStart(2,'0')} — THEY’RE COMING`)}}
-function syncHud(){const w=WEAPONS.find(x=>x.id===game.weaponId)||WEAPONS[0];ui.health.style.width=`${Math.max(0,game.health/game.maxHealth*100)}%`;ui.healthText.textContent=Math.ceil(game.health);ui.stamina.style.width=`${Math.max(0,game.stamina/game.maxStamina*100)}%`;ui.staminaText.textContent=`${Math.floor(game.stamina)}/${game.maxStamina}`;ui.levelText.textContent=`LVL ${String(game.level).padStart(2,'0')}`;ui.xpFill.style.width=`${Math.min(100,game.xp/game.xpNext*100)}%`;ui.cash.textContent=game.cash;ui.weapon.textContent=w.name;ui.weaponStats.textContent=`DMG ${(game.damage*w.damageMul).toFixed(1)}x · ${(1000/(w.fireRate*game.rateMul)).toFixed(1)}/s`;for(const el of ui.weaponSlots.children){const id=el.dataset.w;el.classList.toggle('active',id===w.id);el.classList.toggle('locked',!game.unlockedWeapons.includes(id))}}
-function toast(msg){ui.toast.textContent=msg;ui.toast.classList.remove('hidden');lastToast=2.1}
-function sfx(freq=220,dur=.07,type='square',vol=.035){if(!sound)return;try{audio??=new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur)}catch{}}
-function addParticle(x,y,color,n=7){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,v=35+Math.random()*150;game.particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,t:.18+Math.random()*.38,max:.56,color,size:2+Math.random()*3})}}
-function spawn(){const side=Math.floor(Math.random()*4),pad=30;let x=side===0?-pad:side===1?W+pad:Math.random()*W,y=side===2?-pad:side===3?H+pad:Math.random()*H;const bruteChance=game.gameMode==='tournament'?SECTORS[game.wave-1].bruteChance:(game.wave>2?Math.min(.36,game.wave*.045):0);const type=Math.random()<bruteChance?'brute':'infected';game.enemies.push({x,y,r:(type==='brute'?17:12)+Math.min(game.wave*.35,5),speed:(type==='brute'?36:48)+Math.min(game.wave*2,25),hp:type==='brute'?3+Math.floor(game.wave/4):1+Math.floor(game.wave/6),maxhp:type==='brute'?3+Math.floor(game.wave/4):1+Math.floor(game.wave/6),type,hit:0,phase:Math.random()*6.28});game.spawnLeft--;}
-function update(dt){if(mode!=='playing')return;game.time+=dt;const p=game.player;let dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0),dy=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0),len=Math.hypot(dx,dy)||1;p.moving=dx!==0||dy!==0;p.walk=p.moving?(p.walk||0)+dt*12:0;p.x+=dx/len*175*(p.speed||1)*dt;p.y+=dy/len*175*(p.speed||1)*dt;p.x=Math.max(28,Math.min(W-28,p.x));p.y=Math.max(28,Math.min(H-28,p.y));p.invuln=Math.max(0,p.invuln-dt);p.dash=Math.max(0,p.dash-dt);game.stamina=Math.min(game.maxStamina,game.stamina+20*dt);
- const rect=canvas.getBoundingClientRect();const mx=mouse.x-rect.left,my=mouse.y-rect.top;p.angle=Math.atan2(my-p.y,mx-p.x);
- const w=WEAPONS.find(x=>x.id===game.weaponId)||WEAPONS[0];
- if(mouse.down&&game.hasGun&&performance.now()-lastShot>w.fireRate*game.rateMul){lastShot=performance.now();for(let i=0;i<w.pellets;i++){const a=p.angle+(Math.random()-.5)*w.spread;game.bullets.push({x:p.x+Math.cos(a)*18,y:p.y+Math.sin(a)*18,vx:Math.cos(a)*w.speed,vy:Math.sin(a)*w.speed,life:.8,damage:game.damage*w.damageMul,color:w.color});game.stats.shots++}sfx(w.id==='shotgun'?160:w.id==='rifle'?340:260,.055,'sawtooth',.025);addParticle(p.x+Math.cos(p.angle)*19,p.y+Math.sin(p.angle)*19,w.color,3)}
- if(game.spawnLeft>0){game.spawnTimer-=dt;if(game.spawnTimer<=0){spawn();game.spawnTimer=game.gameMode==='tournament'?SECTORS[game.wave-1].spawnDelay:Math.max(.36,1.05-game.wave*.035)}}
- for(const b of game.bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;for(const e of game.enemies){if(e.hp>0&&Math.hypot(e.x-b.x,e.y-b.y)<e.r+4){e.hp-=b.damage;e.hit=.12;b.life=0;game.stats.hits++;game.stats.dmgDealt+=b.damage;addParticle(b.x,b.y,'#ff684c',4);if(e.hp<=0)kill(e);break}}}game.bullets=game.bullets.filter(b=>b.life>0&&b.x>-20&&b.x<W+20&&b.y>-20&&b.y<H+20);
- for(const e of game.enemies){e.hit=Math.max(0,e.hit-dt);const a=Math.atan2(p.y-e.y,p.x-e.x),d=Math.hypot(p.x-e.x,p.y-e.y);if(d>e.r+p.r+3){e.x+=Math.cos(a)*e.speed*dt;e.y+=Math.sin(a)*e.speed*dt}else if(p.invuln<=0){const taken=(e.type==='brute'?17:9)*dt;game.health-=taken;game.stats.dmgTaken+=taken;p.invuln=.12;shake=5;sfx(90,.1,'sawtooth',.025);if(game.health<=0){game.health=0;endRun()}}}
- if(!game.hasGun&&mouse.down){const e=game.enemies.find(e=>{const ex=e.x-p.x,ey=e.y-p.y,d=Math.hypot(ex,ey);return d<47&&Math.cos(p.angle)*ex/d+Math.sin(p.angle)*ey/d>.45});if(e&&performance.now()-lastShot>w.fireRate*game.rateMul){lastShot=performance.now();const dmg=game.damage*w.damageMul;e.hp-=dmg;e.hit=.16;game.stats.shots++;game.stats.hits++;game.stats.dmgDealt+=dmg;addParticle(e.x,e.y,'#f8a561',6);sfx(110,.08,'triangle',.035);if(e.hp<=0)kill(e)}}
- for(const q of game.particles){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vx*=Math.pow(.05,dt);q.vy*=Math.pow(.05,dt);q.t-=dt}game.particles=game.particles.filter(q=>q.t>0);if(lastToast>0){lastToast-=dt;if(lastToast<=0)ui.toast.classList.add('hidden')}shake=Math.max(0,shake-dt*18);
- if(game.spawnLeft===0&&game.enemies.length===0&&mode==='playing'){if(game.gameMode==='tournament'&&game.wave>=SECTORS.length){completeTournament()}else{const bonus=20+game.wave*5;mode='shop';ui.waveSub.textContent='CLEARED';ui.objective.textContent='RESTOCK & PREPARE';game.cash+=bonus;game.stats.cashEarned+=bonus;openShop()}}syncHud()}
-function gainXp(amount){game.xp+=amount;while(game.xp>=game.xpNext){game.xp-=game.xpNext;game.level++;game.xpNext=Math.round(game.xpNext*1.35);game.maxHealth+=15;game.health=Math.min(game.maxHealth,game.health+15);game.maxStamina+=15;game.stamina=Math.min(game.maxStamina,game.stamina+20);if(game.player){addParticle(game.player.x,game.player.y,'#a7eb72',14);addParticle(game.player.x,game.player.y,'#73e8ff',10)}toast(`LEVEL ${String(game.level).padStart(2,'0')} — +15 MAX HP & +15 MAX STAMINA`);sfx(520,.09,'sine',.035);setTimeout(()=>sfx(680,.13,'sine',.035),80)}}
-function kill(e){game.enemies=game.enemies.filter(x=>x!==e);game.kills++;game.totalKills++;const reward=e.type==='brute'?16:8;game.cash+=reward;game.stats.cashEarned+=reward;gainXp(e.type==='brute'?35:15);addParticle(e.x,e.y,e.type==='brute'?'#f27847':'#93b872',14);sfx(110,.13,'triangle',.025);syncHud()}
-function shopCost(item,tier){return item.repeatable?Math.round(item.cost*Math.pow(1.45,tier)):item.cost}
-function openShop(){ui.shopCash.textContent=game.cash;ui.shopGrid.innerHTML='';for(const item of shopItems){const tier=game.upgrade[item.id]||0;const locked=!item.repeatable&&tier>0;const cost=shopCost(item,tier);const val=item.val?item.val(tier):0;const title=item.repeatable&&tier>0?`${item.name} · LV ${tier+1}`:item.name;const card=document.createElement('article');card.className='shop-item';card.innerHTML=`<span class="item-icon">${item.icon}</span><strong>${title}</strong><p>${item.desc(val)}</p><button ${locked||game.cash<cost?'disabled':''}>${locked?'PURCHASED':`¢ ${cost} · ${tier>0?'UPGRADE':'BUY'}`}</button>`;card.querySelector('button').addEventListener('click',()=>buy(item));ui.shopGrid.append(card)}ui.shop.classList.remove('hidden')}
-function buy(item){const tier=game.upgrade[item.id]||0;const cost=shopCost(item,tier);if(game.cash<cost||(!item.repeatable&&tier>0))return;game.cash-=cost;game.stats.cashSpent+=cost;game.stats.upgrades++;game.upgrade[item.id]=tier+1;const val=item.val?item.val(tier):0;switch(item.id){case'sidearm':case'shotgun':case'rifle':if(!game.unlockedWeapons.includes(item.id))game.unlockedWeapons.push(item.id);equipWeapon(item.id);break;case'damage':game.damage*=1+val/100;break;case'health':game.health=Math.min(game.maxHealth,game.health+val);break;case'speed':game.player.speed=(game.player.speed||1)*(1+val/100);break;case'rapid':game.rateMul*=1-val/100;break;case'maxhealth':game.maxHealth+=val;game.health+=val;break}ui.shopCash.textContent=game.cash;sfx(550,.11,'sine',.035);openShop();syncHud()}
-function dash(){const p=game.player;if(mode!=='playing'||game.stamina<35||p.dash>0)return;let dx=(keys.has('d')?1:0)-(keys.has('a')?1:0),dy=(keys.has('s')?1:0)-(keys.has('w')?1:0);if(!dx&&!dy){dx=Math.cos(p.angle);dy=Math.sin(p.angle)}const len=Math.hypot(dx,dy)||1;p.x+=dx/len*110;p.y+=dy/len*110;p.x=Math.max(28,Math.min(W-28,p.x));p.y=Math.max(28,Math.min(H-28,p.y));p.invuln=.38;p.dash=.55;game.stamina-=35;addParticle(p.x,p.y,'#ff936b',11);sfx(420,.12,'sine',.035)}
-function renderTelemetry(){const st=game.stats||{shots:0,hits:0,dmgDealt:0,dmgTaken:0,cashEarned:0,cashSpent:0,upgrades:0};const acc=st.shots?Math.round(st.hits/st.shots*100):0;const dps=game.time>0?(st.dmgDealt/game.time).toFixed(1):'0.0';const items=[['DURATION',`${game.time.toFixed(1)}s`,false],['LEVEL / KILLS',`LV ${game.level} · ${game.totalKills}`,true],['ACCURACY',`${acc}% (${st.hits}/${st.shots})`,false],['EFFECTIVE DPS',`${dps} / s`,true],['DMG DEALT / TAKEN',`${Math.round(st.dmgDealt)} / ${Math.round(st.dmgTaken)}`,false],['ECONOMY (EARN/SPEND)',`¢${st.cashEarned} / ¢${st.cashSpent}`,false]];ui.telemetryGrid.innerHTML=items.map(([k,v,a])=>`<div class="tele-box"><span>${k}</span><b class="${a?'accent':''}">${v}</b></div>`).join('')}
-function completeTournament(){mode='over';ui.over.classList.remove('hidden');ui.hud.classList.add('hidden');ui.shop.classList.add('hidden');ui.overEyebrow.textContent='TOURNAMENT COMPLETE';ui.overTitle.innerHTML='SECTORS 1–5 <span>CLEARED.</span>';ui.runSummary.textContent=`You conquered all 5 tournament sectors with ${game.totalKills} hostiles eliminated and ${Math.ceil(game.health)} HP remaining.`;renderTelemetry();tournamentWins++;localStorage.setItem('blockreach-tournaments',tournamentWins);ui.tournamentWins.textContent=String(tournamentWins).padStart(2,'0');sfx(523,.14,'sine',.04);setTimeout(()=>sfx(659,.22,'sine',.04),110)}
-function endRun(){mode='over';ui.over.classList.remove('hidden');ui.hud.classList.add('hidden');ui.shop.classList.add('hidden');ui.overEyebrow.textContent='SUBJECT DOWN';ui.overTitle.innerHTML='RUN <span>ENDED.</span>';if(game.gameMode==='tournament'){ui.runSummary.textContent=`You fell in Sector ${String(game.wave).padStart(2,'0')} of 05 with ${game.totalKills} hostiles eliminated.`}else{ui.runSummary.textContent=`You survived ${game.wave} wave${game.wave===1?'':'s'} and took down ${game.totalKills} infected.`;best=Math.max(best,game.wave-1);localStorage.setItem('blockreach-best',best);$('#bestScore').textContent=String(best).padStart(2,'0')}renderTelemetry();sfx(70,.5,'sawtooth',.05)}
-function draw(){const d=window.devicePixelRatio||1;ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,W,H);const ox=shake?Math.random()*shake-shake/2:0,oy=shake?Math.random()*shake-shake/2:0;ctx.save();ctx.translate(ox,oy);drawArena();for(const b of game.bullets){ctx.fillStyle=b.color||'#ffd081';ctx.shadowColor=b.color||'#ff8d48';ctx.shadowBlur=10;ctx.beginPath();ctx.arc(b.x,b.y,3,0,Math.PI*2);ctx.fill()}ctx.shadowBlur=0;for(const e of game.enemies)drawEnemy(e);for(const q of game.particles){ctx.globalAlpha=Math.max(0,q.t/q.max);ctx.fillStyle=q.color;ctx.fillRect(q.x,q.y,q.size,q.size)}ctx.globalAlpha=1;if(game.player)drawPlayer(game.player);ctx.restore();}
-function drawArena(){ctx.fillStyle='#12191e';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#ffffff08';ctx.lineWidth=1;for(let x=0;x<W;x+=38){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=38){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}ctx.strokeStyle=`${game.accent||'#ff6038'}28`;ctx.lineWidth=3;ctx.strokeRect(17,17,W-34,H-34);ctx.strokeStyle='#344047';ctx.lineWidth=1;ctx.strokeRect(22,22,W-44,H-44);ctx.fillStyle='#657079';for(let x=45;x<W-20;x+=90){ctx.fillRect(x,23,2,4);ctx.fillRect(x,H-27,2,4)}for(let y=55;y<H-20;y+=90){ctx.fillRect(23,y,4,2);ctx.fillRect(W-27,y,4,2)}for(let i=0;i<9;i++){const x=(i*173+61)%W,y=(i*113+79)%H;ctx.fillStyle='#202a30';ctx.fillRect(x,y,22,22);ctx.strokeStyle='#ffffff0a';ctx.strokeRect(x+.5,y+.5,21,21)}}
-function drawBlockyLimb(x,y,w,h,rot,topColor,botColor,split=.55){ctx.save();ctx.translate(x,y);ctx.rotate(rot);const splitH=h*split;ctx.fillStyle=topColor;ctx.fillRect(-w/2,0,w,splitH);ctx.fillStyle=botColor;ctx.fillRect(-w/2,splitH,w,h-splitH);ctx.strokeStyle='#00000038';ctx.lineWidth=1;ctx.strokeRect(-w/2+.5,.5,w-1,h-1);ctx.restore()}
-function drawBlockyHuman(opts){const{x,y,s,facing,walk,moving,aimAngle,skin,skinShade,hair,shirt,shirtShade,pants,pantsBack,shoe,eyeBg,eyeIris,glow,weaponId,punch,zombie}=opts;ctx.save();ctx.translate(x,y);ctx.fillStyle='#0000004d';ctx.beginPath();ctx.ellipse(0,15.5*s,7.5*s,2.8*s,0,0,Math.PI*2);ctx.fill();ctx.scale(facing,1);if(glow){ctx.shadowColor=glow;ctx.shadowBlur=10}const swing=moving?Math.sin(walk)*.55:0;drawBlockyLimb(0,5*s,4.6*s,10*s,-swing,pantsBack,shoe,.74);drawBlockyLimb(0,-4.5*s,4*s,9*s,zombie?-Math.PI/2+.16+Math.sin(walk)*.1:swing*.65,shirtShade,skinShade,.45);ctx.shadowBlur=0;drawBlockyLimb(0,5*s,4.8*s,10*s,swing,pants,shoe,.74);ctx.fillStyle=shirt;ctx.fillRect(-4*s,-5.5*s,8*s,11*s);ctx.fillStyle=shirtShade;ctx.fillRect(-4*s,-5.5*s,2.5*s,11*s);ctx.strokeStyle='#00000040';ctx.lineWidth=1;ctx.strokeRect(-4*s+.5,-5.5*s+.5,8*s-1,11*s-1);ctx.fillStyle=skin;ctx.fillRect(-6*s,-17.5*s,12*s,12*s);ctx.fillStyle=skinShade;ctx.fillRect(-6*s,-17.5*s,3*s,12*s);ctx.fillStyle=hair;ctx.fillRect(-6*s,-17.5*s,12*s,3.2*s);ctx.fillRect(-6*s,-14.3*s,3*s,4*s);if(eyeBg){ctx.fillStyle=eyeBg;ctx.fillRect(.5*s,-12.5*s,2.2*s,2.2*s);ctx.fillRect(3.6*s,-12.5*s,2.2*s,2.2*s)}ctx.fillStyle=eyeIris;ctx.fillRect(1.5*s,-12.5*s,1.6*s,2.2*s);ctx.fillRect(4.4*s,-12.5*s,1.6*s,2.2*s);ctx.fillStyle='#00000033';ctx.fillRect(1.5*s,-8.2*s,3.5*s,1.4*s);ctx.strokeStyle='#00000044';ctx.strokeRect(-6*s+.5,-17.5*s+.5,12*s-1,12*s-1);const armRot=zombie?-Math.PI/2-.06-Math.sin(walk)*.1:(aimAngle-Math.PI/2);ctx.save();ctx.translate(0,-4.5*s);ctx.rotate(armRot);if(punch)ctx.translate(0,punch);ctx.fillStyle=shirt;ctx.fillRect(-2*s,0,4*s,4.2*s);ctx.fillStyle=skin;ctx.fillRect(-2*s,4.2*s,4*s,5*s);ctx.strokeStyle='#00000038';ctx.strokeRect(-2*s+.5,.5,4*s-1,9.2*s-1);if(weaponId==='shotgun'){ctx.fillStyle='#6e4228';ctx.fillRect(-2*s,7*s,4*s,4*s);ctx.fillStyle='#242c30';ctx.fillRect(-2.4*s,10.5*s,4.8*s,8.5*s);ctx.fillStyle='#f59f4b';ctx.fillRect(-1.2*s,14*s,2.4*s,4*s)}else if(weaponId==='rifle'){ctx.fillStyle='#1d242b';ctx.fillRect(-1.8*s,7*s,3.6*s,13*s);ctx.fillStyle='#73e8ff';ctx.fillRect(-1*s,11*s,2*s,7*s)}else if(weaponId==='sidearm'){ctx.fillStyle='#20282b';ctx.fillRect(-1.8*s,7.5*s,3.6*s,9.5*s);ctx.fillStyle='#a8d2d1';ctx.fillRect(-1.2*s,12*s,2.4*s,5.5*s)}ctx.restore();ctx.restore()}
-function drawPlayer(p){ctx.save();ctx.globalAlpha=p.invuln>0&&Math.floor(game.time*25)%2===0?.5:1;const facing=Math.cos(p.angle)<0?-1:1;const localAim=facing===1?p.angle:Math.PI-p.angle;const punch=!game.hasGun&&mouse.down?Math.max(0,Math.sin(game.time*24))*4:0;drawBlockyHuman({x:p.x,y:p.y,s:1.05,facing,walk:p.walk||0,moving:p.moving,aimAngle:localAim,skin:'#e2aa7b',skinShade:'#c68b5e',hair:'#4a3020',shirt:'#2ea3b8',shirtShade:'#207b8c',pants:'#3b4ea0',pantsBack:'#2b3978',shoe:'#282c34',eyeBg:'#f4f6f8',eyeIris:'#2c4a8a',glow:'#ff9a3d',weaponId:game.weaponId,punch,zombie:false});ctx.restore();ctx.globalAlpha=1;}
-function drawEnemy(e){const s=e.r/12;const facing=game.player&&game.player.x<e.x?-1:1;const walk=game.time*(e.type==='brute'?6:9)+e.phase;const hit=e.hit>0;drawBlockyHuman({x:e.x,y:e.y,s,facing,walk,moving:true,aimAngle:0,skin:hit?'#f3c79a':e.type==='brute'?'#ad594b':'#769c68',skinShade:hit?'#d9a679':e.type==='brute'?'#874136':'#5b7c4f',hair:hit?'#f3c79a':e.type==='brute'?'#3b1f1c':'#354d2e',shirt:hit?'#f3c79a':e.type==='brute'?'#4a2c2a':'#3b8588',shirtShade:hit?'#d9a679':e.type==='brute'?'#331d1b':'#296163',pants:e.type==='brute'?'#2b2429':'#3e3a6e',pantsBack:e.type==='brute'?'#1e191d':'#2d2a52',shoe:'#1f2329',eyeBg:null,eyeIris:e.type==='brute'?'#ffd081':'#1b2419',glow:e.type==='brute'?'#f65e4a':'#8bc66d',weaponId:'hands',punch:0,zombie:true});if(e.hp<e.maxhp){const w=20*s;ctx.fillStyle='#20272a';ctx.fillRect(e.x-w/2,e.y-22*s,w,3);ctx.fillStyle='#f17857';ctx.fillRect(e.x-w/2,e.y-22*s,w*e.hp/e.maxhp,3)}}
-function loop(t){const dt=Math.min((t-prev)/1000||0,.04);prev=t;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
-canvas.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});canvas.addEventListener('mousedown',e=>{if(e.button===0){mouse.down=true;if(audio?.state==='suspended')audio.resume()}});window.addEventListener('mouseup',()=>mouse.down=false);window.addEventListener('wheel',e=>{if(mode==='playing')cycleWeapon(e.deltaY>0?1:-1)},{passive:true});ui.weaponCard.addEventListener('click',e=>{const slot=e.target.closest('[data-w]');if(slot)equipWeapon(slot.dataset.w,true);else cycleWeapon(1)});window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys.add(k);if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();if(k===' '||k==='shift')dash();if(mode==='playing'){if(k==='q')cycleWeapon(1);const w=WEAPONS.find(x=>x.key===k);if(w)equipWeapon(w.id,true)}if(k==='escape'||k==='p'){if(mode==='playing'){mode='paused';ui.pause.classList.remove('hidden')}else if(mode==='paused'){mode='playing';ui.pause.classList.add('hidden')}}if(k==='enter'&&mode==='shop')nextWave();if(k==='enter'&&mode==='menu')init()});window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-function nextWave(){ui.shop.classList.add('hidden');startWave()}$('#startBtn').onclick=()=>init('tournament');$('#endlessBtn').onclick=()=>init('endless');$('#againBtn').onclick=()=>init(game.gameMode);$('#menuBtn').onclick=()=>{mode='menu';ui.over.classList.add('hidden');ui.hud.classList.add('hidden');ui.start.classList.remove('hidden');ui.topMetaText.innerHTML='TOURNAMENT <span class="meta-divider">/</span> SECTORS 01–05'};$('#continueBtn').onclick=nextWave;$('#resumeBtn').onclick=()=>{mode='playing';ui.pause.classList.add('hidden')};$('#restartBtn').onclick=()=>init(game.gameMode);$('#soundBtn').onclick=()=>{sound=!sound;$('#soundBtn').style.color=sound?'#94a0aa':'#ff6038';if(sound)sfx(440,.08,'sine')};
+import { WEAPONS } from './config.js';
+import { game, runtime, keys, mouse, resetGameState } from './state.js';
+import { sfx, resumeAudio } from './audio.js';
+import { ui, initUiCounters, syncHud } from './ui.js';
+import { startWave, equipWeapon, cycleWeapon, dash, activateOverdrive, updateCombat } from './combat.js';
+import { drawGame } from './renderer.js';
 
+const $ = s => document.querySelector(s);
+const canvas = $('#game');
+const ctx = canvas.getContext('2d');
+let prev = 0;
+
+initUiCounters();
+
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  const d = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(r.width * d);
+  canvas.height = Math.round(r.height * d);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  runtime.W = r.width;
+  runtime.H = r.height;
+  if (game.player) {
+    game.player.x = Math.min(runtime.W - 50, Math.max(50, game.player.x));
+    game.player.y = Math.min(runtime.H - 50, Math.max(50, game.player.y));
+  }
+}
+
+new ResizeObserver(resize).observe(canvas);
+resize();
+
+export function init(selectedMode = game.gameMode || 'tournament') {
+  resetGameState(selectedMode);
+  runtime.mode = 'playing';
+  ui.waveLabel.textContent = selectedMode === 'tournament' ? 'SECTOR' : 'CURRENT WAVE';
+  ui.start.classList.add('hidden');
+  ui.shop.classList.add('hidden');
+  ui.pause.classList.add('hidden');
+  ui.over.classList.add('hidden');
+  ui.hud.classList.remove('hidden');
+  ui.gameFrame?.classList.remove('overdrive-active');
+  startWave();
+  syncHud();
+}
+
+export function nextWave() {
+  ui.shop.classList.add('hidden');
+  startWave();
+}
+
+function loop(t) {
+  const dt = Math.min((t - prev) / 1000 || 0, 0.04);
+  prev = t;
+  updateCombat(dt, canvas);
+  drawGame(ctx, canvas);
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+
+canvas.addEventListener('mousemove', e => {
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+canvas.addEventListener('mousedown', e => {
+  resumeAudio();
+  if (e.button === 0) {
+    mouse.down = true;
+  } else if (e.button === 2) {
+    activateOverdrive();
+  }
+});
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+window.addEventListener('mouseup', e => {
+  if (e.button === 0) mouse.down = false;
+});
+
+window.addEventListener('blur', () => {
+  mouse.down = false;
+  keys.clear();
+});
+
+window.addEventListener('wheel', e => {
+  if (runtime.mode === 'playing') cycleWeapon(e.deltaY > 0 ? 1 : -1);
+}, { passive: true });
+
+ui.weaponCard.addEventListener('click', e => {
+  const slot = e.target.closest('[data-w]');
+  if (slot) equipWeapon(slot.dataset.w, true);
+  else cycleWeapon(1);
+});
+
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  keys.add(k);
+  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+  if (k === ' ' || k === 'shift') dash();
+  if (runtime.mode === 'playing') {
+    if (k === 'e') activateOverdrive();
+    if (k === 'q') cycleWeapon(1);
+    const w = WEAPONS.find(x => x.key === k);
+    if (w) equipWeapon(w.id, true);
+  }
+  if (k === 'escape' || k === 'p') {
+    if (runtime.mode === 'playing') {
+      runtime.mode = 'paused';
+      ui.pause.classList.remove('hidden');
+    } else if (runtime.mode === 'paused') {
+      runtime.mode = 'playing';
+      ui.pause.classList.add('hidden');
+    }
+  }
+  if (k === 'enter' && runtime.mode === 'shop') nextWave();
+  if (k === 'enter' && runtime.mode === 'menu') init();
+});
+
+window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+
+$('#startBtn').onclick = () => init('tournament');
+$('#endlessBtn').onclick = () => init('endless');
+$('#againBtn').onclick = () => init(game.gameMode);
+$('#menuBtn').onclick = () => {
+  runtime.mode = 'menu';
+  ui.over.classList.add('hidden');
+  ui.hud.classList.add('hidden');
+  ui.start.classList.remove('hidden');
+  ui.gameFrame?.classList.remove('overdrive-active');
+  ui.topMetaText.innerHTML = 'TOURNAMENT <span class="meta-divider">/</span> SECTORS 01–05';
+};
+$('#continueBtn').onclick = nextWave;
+$('#resumeBtn').onclick = () => {
+  runtime.mode = 'playing';
+  ui.pause.classList.add('hidden');
+};
+$('#restartBtn').onclick = () => init(game.gameMode);
+$('#soundBtn').onclick = () => {
+  runtime.sound = !runtime.sound;
+  $('#soundBtn').style.color = runtime.sound ? '#94a0aa' : '#ff6038';
+  if (runtime.sound) sfx(440, 0.08, 'sine');
+};
