@@ -1,0 +1,11 @@
+{
+  "name": "cubehead-arena",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "push": "powershell -ExecutionPolicy Bypass -File scripts/push.ps1"
+  },
+  "devDependencies": { "vite": "^6.0.0" }
+}

@@ -1,0 +1,26 @@
+Category,Name,Tier_or_Sector,Base_Cost,Cost_Formula_or_Value,Primary_Stat,Secondary_Stat,Notes
+Weapon,BARE HANDS,Slot 1,0,0,1.00 dmg/hit,2.00 shots/s,Base DPS 2.00 | Melee
+Weapon,SERVICE PISTOL,Slot 2,40,40,1.00 dmg/hit,3.03 shots/s,Base DPS 3.03 | Balanced
+Weapon,SCATTERGUN,Slot 3,85,85,0.65 x 5 pellets,1.61 shots/s,Max Base DPS 5.24 | Spread 0.34 rad
+Weapon,PULSE RIFLE,Slot 4,115,115,0.85 dmg/hit,6.90 shots/s,Base DPS 5.86 | Velocity 680
+Sector,PERIMETER BREACH,Sector 1,0,25 clear bonus,6 hostiles,0% brute,Spawn 0.95s | Est Income 73c
+Sector,CARGO BAY,Sector 2,0,30 clear bonus,8 hostiles,15% brute,Spawn 0.85s | Est Income 104c
+Sector,REACTOR CORE,Sector 3,0,35 clear bonus,10 hostiles,25% brute,Spawn 0.75s | Est Income 135c
+Sector,BIO LAB,Sector 4,0,40 clear bonus,12 hostiles,35% brute,Spawn 0.65s | Est Income 170c
+Sector,COMMAND DECK,Sector 5,0,0 (Victory),14 hostiles,45% brute,Spawn 0.55s | Est Income 162c
+Shop_Upgrade,HARDER HITS,Tier 0 -> 1,55,55,+35% damage,Global multiplier,Scales +10% per tier
+Shop_Upgrade,HARDER HITS,Tier 1 -> 2,55,80,+45% damage,Global multiplier,round(55 * 1.45^1)
+Shop_Upgrade,HARDER HITS,Tier 2 -> 3,55,116,+55% damage,Global multiplier,round(55 * 1.45^2)
+Shop_Upgrade,FIELD DRESSING,Tier 0 -> 1,35,35,+35 HP heal,Capped at MaxHP,Scales +10 HP per tier
+Shop_Upgrade,FIELD DRESSING,Tier 1 -> 2,35,51,+45 HP heal,Capped at MaxHP,round(35 * 1.45^1)
+Shop_Upgrade,LIGHT FOOTED,Tier 0 -> 1,45,45,+12% move speed,Stacking,Scales +4% per tier
+Shop_Upgrade,LIGHT FOOTED,Tier 1 -> 2,45,65,+16% move speed,Stacking,round(45 * 1.45^1)
+Shop_Upgrade,QUICK HANDS,Tier 0 -> 1,60,60,+22% fire rate,Global multiplier,Scales +5% per tier (cap 45%)
+Shop_Upgrade,QUICK HANDS,Tier 1 -> 2,60,87,+27% fire rate,Global multiplier,round(60 * 1.45^1)
+Shop_Upgrade,EXTRA PLATING,Tier 0 -> 1,75,75,+25 Max HP,Restores +25 HP,Scales +10 HP per tier
+Shop_Upgrade,EXTRA PLATING,Tier 1 -> 2,75,109,+35 Max HP,Restores +35 HP,round(75 * 1.45^1)
+Level_Curve,Level 1 -> 2,Level 1,0,60 XP,+15 Max HP,+15 Max Stamina,round(60 * 1.35^0)
+Level_Curve,Level 2 -> 3,Level 2,0,81 XP,+15 Max HP,+15 Max Stamina,round(60 * 1.35^1)
+Level_Curve,Level 3 -> 4,Level 3,0,109 XP,+15 Max HP,+15 Max Stamina,round(60 * 1.35^2)
+Level_Curve,Level 4 -> 5,Level 4,0,147 XP,+15 Max HP,+15 Max Stamina,round(60 * 1.35^3)
+
