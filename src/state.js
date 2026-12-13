@@ -1,4 +1,4 @@
-import { OVERDRIVE_CONFIG } from './config.js';
+import { OVERDRIVE_CONFIG, WEAPONS } from './config.js';
 
 export const keys = new Set();
 
@@ -15,6 +15,32 @@ export const runtime = {
   best: Number(localStorage.getItem('blockreach-best') || 0),
   tournamentWins: Number(localStorage.getItem('blockreach-tournaments') || 0),
 };
+
+export function getWeaponModMultipliers(weaponId, weaponUpgrades = {}) {
+  const up = weaponUpgrades?.[weaponId] || {};
+  return {
+    dmgTier: up.dmg || 0,
+    rateTier: up.rate || 0,
+    ammoTier: up.ammo || 0,
+    dmgMul: 1 + (up.dmg || 0) * 0.25,
+    rateMul: Math.pow(0.88, up.rate || 0),
+    ammoMul: 1 + (up.ammo || 0) * 0.25,
+  };
+}
+
+export function getWeaponEffectiveMaxAmmo(weapon, weaponUpgrades = {}) {
+  if (!weapon || !Number.isFinite(weapon.maxAmmo)) return Infinity;
+  const { ammoMul } = getWeaponModMultipliers(weapon.id, weaponUpgrades);
+  return Math.round(weapon.maxAmmo * ammoMul);
+}
+
+function createInitialAmmo() {
+  const ammo = {};
+  for (const w of WEAPONS) {
+    if (Number.isFinite(w.maxAmmo)) ammo[w.id] = w.maxAmmo;
+  }
+  return ammo;
+}
 
 function createEmptyStats() {
   return {
@@ -41,7 +67,13 @@ export const game = {
   popups: [],
   afterimages: [],
   cores: [],
+  pickups: [],
+  pickupTimer: 4.5,
   barrels: [],
+  obstacles: [],
+  mapId: '',
+  mapName: '',
+  floorPattern: 'grid',
   shockwaves: [],
   combo: 0,
   comboTimer: 0,
@@ -65,15 +97,22 @@ export const game = {
   xpNext: 60,
   damage: 1,
   rateMul: 1,
-  weapon: 'BARE HANDS',
+  critChance: 0,
+  coreMagnetMul: 1,
+  coreEnergyMul: 1,
+  blastMul: 1,
+  staminaRegenMul: 1,
+  weapon: 'MANTIS FISTS',
   weaponId: 'hands',
   unlockedWeapons: ['hands'],
+  weaponUpgrades: {},
+  ammo: createInitialAmmo(),
   hasGun: false,
   upgrade: {},
   stats: createEmptyStats(),
   time: 0,
   gameMode: 'tournament',
-  accent: '#ff6038',
+  accent: '#00f5d4',
 };
 
 export function resetGameState(selectedMode = game.gameMode || 'tournament') {
@@ -97,7 +136,13 @@ export function resetGameState(selectedMode = game.gameMode || 'tournament') {
     popups: [],
     afterimages: [],
     cores: [],
+    pickups: [],
+    pickupTimer: 4.5,
     barrels: [],
+    obstacles: [],
+    mapId: '',
+    mapName: '',
+    floorPattern: 'grid',
     shockwaves: [],
     combo: 0,
     comboTimer: 0,
@@ -121,14 +166,21 @@ export function resetGameState(selectedMode = game.gameMode || 'tournament') {
     xpNext: 60,
     damage: 1,
     rateMul: 1,
-    weapon: 'BARE HANDS',
+    critChance: 0,
+    coreMagnetMul: 1,
+    coreEnergyMul: 1,
+    blastMul: 1,
+    staminaRegenMul: 1,
+    weapon: 'MANTIS FISTS',
     weaponId: 'hands',
     unlockedWeapons: ['hands'],
+    weaponUpgrades: {},
+    ammo: createInitialAmmo(),
     hasGun: false,
     upgrade: {},
     stats: createEmptyStats(),
     time: 0,
     gameMode: selectedMode,
-    accent: '#ff6038',
+    accent: '#00f5d4',
   });
 }

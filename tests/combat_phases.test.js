@@ -44,6 +44,7 @@ function makeEl(id = '') {
     getContext: () => makeMockCtx(),
     addEventListener: () => {},
     querySelector: () => makeEl(),
+    querySelectorAll: () => [],
     append: (...nodes) => el.children.push(...nodes),
     closest: () => null,
   };
@@ -82,8 +83,9 @@ globalThis.document = {
   createElement: () => makeEl(),
 };
 
-const { SECTORS, OVERDRIVE_CONFIG, BARREL_CONFIG, ENEMY_CONFIG, COMBO_CONFIG } = await import('../src/config.js');
-const { game, runtime, keys, mouse, resetGameState } = await import('../src/state.js');
+const { WEAPONS, SECTORS, OVERDRIVE_CONFIG, BARREL_CONFIG, ENEMY_CONFIG, COMBO_CONFIG } = await import('../src/config.js');
+const { game, runtime, keys, mouse, resetGameState, getWeaponModMultipliers, getWeaponEffectiveMaxAmmo } = await import('../src/state.js');
+const { upgradeWeaponStat, weaponModCost } = await import('../src/shop.js');
 const {
   startWave,
   equipWeapon,
@@ -341,6 +343,8 @@ describe('Combat, Phase 2–4 Mechanics & Renderer', () => {
     game.bullets = [
       { x: 480, y: 280, vx: 500, vy: 0, life: 0.5, damage: 1, color: '#73f0ff', overdrive: true },
       { x: 490, y: 290, vx: 500, vy: 0, life: 0.5, damage: 1, color: '#ffd081', overdrive: false },
+      { x: 500, y: 280, vx: 960, vy: 0, life: 0.5, damage: 2.6, weaponId: 'railgun', color: '#c98cff', overdrive: false },
+      { x: 510, y: 295, vx: 420, vy: 0, life: 0.5, damage: 2.1, weaponId: 'launcher', color: '#ff7043', overdrive: false },
     ];
     game.enemyBullets = [{ x: 520, y: 280, vx: -200, vy: 0, r: 6, life: 1, damage: 12, color: '#ff476f' }];
     game.shockwaves = [{ x: 300, y: 250, r: 45, startR: 10, maxR: 115, t: 0.18, maxT: 0.34, color: '#ff6d38' }];
@@ -354,5 +358,96 @@ describe('Combat, Phase 2–4 Mechanics & Renderer', () => {
     addPopup(500, 200, 'x5 STREAK!', '#ffd05b', 14);
 
     assert.doesNotThrow(() => drawGame(makeMockCtx(), canvas));
+  });
+
+  it('supports Rail Lance piercing and Plasma Cannon AoE splash damage', () => {
+    const e1 = { x: 200, y: 200, r: 12, speed: 0, hp: 5, maxhp: 5, type: 'infected', hit: 0, phase: 0 };
+    const e2 = { x: 205, y: 200, r: 12, speed: 0, hp: 5, maxhp: 5, type: 'infected', hit: 0, phase: 0 };
+    const e3 = { x: 400, y: 300, r: 12, speed: 0, hp: 5, maxhp: 5, type: 'infected', hit: 0, phase: 0 };
+    const e4 = { x: 435, y: 300, r: 12, speed: 0, hp: 5, maxhp: 5, type: 'infected', hit: 0, phase: 0 };
+    game.enemies = [e1, e2, e3, e4];
+    game.barrels = [];
+    game.bullets = [
+      { x: 200, y: 200, vx: 10, vy: 0, life: 0.5, damage: 2, weaponId: 'railgun', pierce: 3, hitIds: new Set(), blastRadius: 0, color: '#c98cff', overdrive: false },
+      { x: 400, y: 300, vx: 10, vy: 0, life: 0.5, damage: 2, weaponId: 'launcher', pierce: 0, hitIds: null, blastRadius: 72, color: '#ff7043', overdrive: false },
+    ];
+
+    updateCombat(0.016, canvas);
+    assert.equal(e1.hp, 3);
+    assert.equal(e2.hp, 3);
+    assert.equal(e3.hp, 3);
+    assert.ok(e4.hp < 5, 'Plasma Cannon splash should damage nearby e4');
+  });
+
+  it('changes map layout every level and blocks both player, enemies, and bullets on pillars', () => {
+    resetGameState('tournament');
+    startWave();
+    const map1 = game.mapId;
+    const obsCount1 = game.obstacles.length;
+    assert.ok(obsCount1 >= 4);
+
+    startWave();
+    const map2 = game.mapId;
+    assert.notEqual(map2, map1);
+
+    // Place a single pillar right in front of player, enemy, and bullet
+    game.obstacles = [{ id: 'test-pillar', x: 500, y: 250, w: 60, h: 60, cx: 0.53, cy: 0.5, nw: 0.06, nh: 0.1 }];
+    game.player.x = 492;
+    game.player.y = 280;
+    game.player.r = 14;
+    const enemy = { x: 568, y: 280, r: 12, speed: 50, hp: 3, maxhp: 3, type: 'infected', hit: 0, phase: 0 };
+    game.enemies = [enemy];
+    game.bullets = [{ x: 510, y: 280, vx: 300, vy: 0, life: 0.5, damage: 1, color: '#ffd081' }];
+
+    updateCombat(0.016, canvas);
+    assert.ok(game.player.x <= 500 - game.player.r + 0.01, 'Player must be pushed out of pillar');
+    assert.ok(enemy.x >= 560 + enemy.r - 0.01, 'Enemy must be blocked outside pillar');
+    assert.equal(game.bullets.length, 0, 'Bullet hitting pillar should be stopped');
+  });
+
+  it('spawns and collects medkit and ammo pickups on map', () => {
+    resetGameState('tournament');
+    startWave();
+    assert.ok(game.pickups.some(p => p.type === 'medkit'));
+    assert.ok(game.pickups.some(p => p.type === 'ammo'));
+
+    game.health = 50;
+    game.ammo.sidearm = 5;
+    game.energy = 0;
+    game.pickups = [
+      { type: 'medkit', x: game.player.x, y: game.player.y, r: 13, life: 10, maxLife: 18, pulse: 0 },
+      { type: 'ammo', x: game.player.x + 4, y: game.player.y, r: 13, life: 10, maxLife: 18, pulse: 0 },
+    ];
+    assert.doesNotThrow(() => drawGame(makeMockCtx(), canvas));
+
+    updateCombat(0.016, canvas);
+    assert.equal(game.health, 78);
+    assert.ok(game.ammo.sidearm > 5);
+    assert.equal(game.energy, 10);
+    assert.equal(game.pickups.length, 0);
+  });
+
+  it('upgrades per-weapon damage, fire rate, and max ammo in store', () => {
+    resetGameState('tournament');
+    game.cash = 500;
+    game.unlockedWeapons.push('sidearm');
+
+    const dmgCost = weaponModCost('sidearm', 'dmg', 0);
+    assert.equal(upgradeWeaponStat('sidearm', 'dmg'), true);
+    assert.equal(game.cash, 500 - dmgCost);
+
+    assert.equal(upgradeWeaponStat('sidearm', 'rate'), true);
+    assert.equal(upgradeWeaponStat('sidearm', 'ammo'), true);
+
+    const mods = getWeaponModMultipliers('sidearm', game.weaponUpgrades);
+    assert.equal(mods.dmgMul, 1.25);
+    assert.ok(mods.rateMul < 1);
+    assert.equal(mods.ammoMul, 1.25);
+
+    const sidearm = WEAPONS.find(w => w.id === 'sidearm');
+    assert.equal(getWeaponEffectiveMaxAmmo(sidearm, game.weaponUpgrades), Math.round(sidearm.maxAmmo * 1.25));
+    // Hands cannot upgrade ammo
+    assert.equal(upgradeWeaponStat('hands', 'ammo'), false);
+    assert.equal(upgradeWeaponStat('hands', 'dmg'), true);
   });
 });

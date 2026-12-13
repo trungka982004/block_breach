@@ -2,7 +2,7 @@ import { WEAPONS } from './config.js';
 import { game, runtime, keys, mouse, resetGameState } from './state.js';
 import { sfx, resumeAudio } from './audio.js';
 import { ui, initUiCounters, syncHud } from './ui.js';
-import { startWave, equipWeapon, cycleWeapon, dash, activateOverdrive, updateCombat } from './combat.js';
+import { startWave, equipWeapon, cycleWeapon, dash, activateOverdrive, updateCombat, syncObstacleBounds } from './combat.js';
 import { drawGame } from './renderer.js';
 
 const $ = s => document.querySelector(s);
@@ -20,6 +20,7 @@ function resize() {
   ctx.setTransform(d, 0, 0, d, 0, 0);
   runtime.W = r.width;
   runtime.H = r.height;
+  syncObstacleBounds();
   if (game.player) {
     game.player.x = Math.min(runtime.W - 50, Math.max(50, game.player.x));
     game.player.y = Math.min(runtime.H - 50, Math.max(50, game.player.y));
@@ -128,7 +129,7 @@ $('#menuBtn').onclick = () => {
   ui.hud.classList.add('hidden');
   ui.start.classList.remove('hidden');
   ui.gameFrame?.classList.remove('overdrive-active');
-  ui.topMetaText.innerHTML = 'TOURNAMENT <span class="meta-divider">/</span> SECTORS 01–05';
+  ui.topMetaText.innerHTML = 'TOURNAMENT <span class="meta-divider">/</span> SECTORS 01–10';
 };
 $('#continueBtn').onclick = nextWave;
 $('#resumeBtn').onclick = () => {

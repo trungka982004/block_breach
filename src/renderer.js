@@ -16,12 +16,20 @@ export function drawGame(ctx, canvas) {
 
   drawArena(ctx, W, H);
 
+  if (game.obstacles) {
+    for (const obs of game.obstacles) drawObstacle(ctx, obs);
+  }
+
   if (game.barrels) {
     for (const b of game.barrels) drawBarrel(ctx, b);
   }
 
   if (game.cores) {
     for (const c of game.cores) drawEnergyCore(ctx, c);
+  }
+
+  if (game.pickups) {
+    for (const item of game.pickups) drawPickup(ctx, item);
   }
 
   if (game.afterimages) {
@@ -69,12 +77,12 @@ export function drawGame(ctx, canvas) {
 }
 
 function drawArena(ctx, W, H) {
-  const accent = game.accent || '#ff6038';
+  const accent = game.accent || '#00f5d4';
 
-  ctx.fillStyle = '#12191e';
+  ctx.fillStyle = '#080b14';
   ctx.fillRect(0, 0, W, H);
 
-  ctx.strokeStyle = '#ffffff08';
+  ctx.strokeStyle = '#00f5d40e';
   ctx.lineWidth = 1;
   for (let x = 0; x < W; x += 38) {
     ctx.beginPath();
@@ -173,35 +181,181 @@ function drawArena(ctx, W, H) {
     ctx.fillRect(W - 27, y, 4, 2);
   }
 
-  for (let i = 0; i < 9; i++) {
-    const x = (i * 173 + 61) % W;
-    const y = (i * 113 + 79) % H;
-    ctx.fillStyle = '#202a30';
-    ctx.fillRect(x, y, 22, 22);
-    ctx.strokeStyle = '#ffffff0a';
-    ctx.strokeRect(x + 0.5, y + 0.5, 21, 21);
+  const pattern = game.floorPattern || 'grid';
+  if (pattern === 'plates') {
+    ctx.strokeStyle = '#ffffff0c';
+    ctx.lineWidth = 1;
+    for (let x = 24; x < W - 24; x += 76) {
+      for (let y = 24; y < H - 24; y += 76) {
+        ctx.strokeRect(x + 4, y + 4, 68, 68);
+      }
+    }
+  } else if (pattern === 'circuit') {
+    ctx.strokeStyle = hexToRgba(accent, 0.09);
+    ctx.lineWidth = 1.2;
+    for (let i = 1; i <= 3; i++) {
+      const y = (H / 4) * i;
+      ctx.beginPath();
+      ctx.moveTo(26, y);
+      ctx.lineTo(W * 0.25, y);
+      ctx.lineTo(W * 0.3, y + (i % 2 === 0 ? -18 : 18));
+      ctx.lineTo(W * 0.7, y + (i % 2 === 0 ? -18 : 18));
+      ctx.lineTo(W * 0.75, y);
+      ctx.lineTo(W - 26, y);
+      ctx.stroke();
+    }
+  } else if (pattern === 'hex') {
+    ctx.strokeStyle = hexToRgba(accent, 0.08);
+    ctx.lineWidth = 1;
+    for (let x = 60; x < W - 40; x += 92) {
+      for (let y = 60; y < H - 40; y += 84) {
+        ctx.beginPath();
+        ctx.arc(x, y, 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  } else if (pattern === 'hazard') {
+    ctx.strokeStyle = hexToRgba(accent, 0.11);
+    ctx.lineWidth = 2;
+    for (let x = 40; x < W - 40; x += 56) {
+      ctx.beginPath();
+      ctx.moveTo(x, 26);
+      ctx.lineTo(x + 14, 38);
+      ctx.moveTo(x, H - 26);
+      ctx.lineTo(x + 14, H - 38);
+      ctx.stroke();
+    }
+  } else {
+    for (let i = 0; i < 6; i++) {
+      const x = (i * 173 + 61) % Math.max(100, W - 50);
+      const y = (i * 113 + 79) % Math.max(100, H - 50);
+      ctx.fillStyle = '#202a30';
+      ctx.fillRect(x, y, 22, 22);
+      ctx.strokeStyle = '#ffffff0a';
+      ctx.strokeRect(x + 0.5, y + 0.5, 21, 21);
+    }
   }
+}
+
+function drawPickup(ctx, item) {
+  if (item.life < 3.5 && Math.floor(game.time * 14) % 2 === 0) return;
+
+  const bob = Math.sin(item.pulse || game.time * 4) * 2.5;
+  const isMed = item.type === 'medkit';
+  const glow = isMed ? '#ff5b52' : '#f2c55e';
+
+  ctx.save();
+  ctx.translate(item.x, item.y + bob);
+
+  // Ground shadow
+  ctx.fillStyle = '#0000004d';
+  ctx.beginPath();
+  ctx.ellipse(0, 12 - bob * 0.5, 10, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer halo
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = isMed ? '#f4f6f8' : '#2a3326';
+  ctx.fillRect(-10, -8, 20, 16);
+  ctx.shadowBlur = 0;
+
+  ctx.strokeStyle = glow;
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(-10, -8, 20, 16);
+
+  if (isMed) {
+    // Red cross
+    ctx.fillStyle = '#ff4757';
+    ctx.fillRect(-2.2, -5, 4.4, 10);
+    ctx.fillRect(-5, -2.2, 10, 4.4);
+  } else {
+    // Brass ammo stripes
+    ctx.fillStyle = '#f2c55e';
+    ctx.fillRect(-6, -4.5, 3, 9);
+    ctx.fillRect(-1.5, -4.5, 3, 9);
+    ctx.fillRect(3, -4.5, 3, 9);
+    ctx.fillStyle = '#ff9a3d';
+    ctx.fillRect(-6, -4.5, 3, 2.5);
+    ctx.fillRect(-1.5, -4.5, 3, 2.5);
+    ctx.fillRect(3, -4.5, 3, 2.5);
+  }
+
+  ctx.restore();
+}
+
+function drawObstacle(ctx, obs) {
+  const { x, y, w, h } = obs;
+  const accent = game.accent || '#00f5d4';
+
+  ctx.save();
+  // Drop shadow
+  ctx.fillStyle = '#00000080';
+  ctx.fillRect(x + 5, y + 7, w, h);
+
+  // Obsidian-chrome monolith body
+  ctx.fillStyle = '#0f1422';
+  ctx.fillRect(x, y, w, h);
+
+  // Raised cyber-plate cap
+  ctx.fillStyle = '#182036';
+  ctx.fillRect(x + 3, y + 3, Math.max(4, w - 6), Math.max(4, h - 8));
+
+  // Top chrome highlight
+  ctx.fillStyle = '#273558';
+  ctx.fillRect(x + 3, y + 3, Math.max(4, w - 6), 3);
+
+  // Outer neon-tinted frame
+  ctx.strokeStyle = hexToRgba(accent, 0.55);
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+  // Glowing data-conduit slit & base neon strip
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = accent;
+  ctx.fillRect(x + 5, y + h - 6, Math.max(4, w - 10), 2);
+  ctx.fillRect(x + Math.floor(w / 2) - 1, y + 8, 2, Math.max(4, h - 18));
+  ctx.shadowBlur = 0;
+
+  // Corner cyber-nodes
+  ctx.fillStyle = '#00f5d4';
+  ctx.fillRect(x + 5, y + 5, 2, 2);
+  ctx.fillRect(x + w - 7, y + 5, 2, 2);
+  ctx.restore();
 }
 
 function drawAfterimage(ctx, a) {
   const ratio = Math.max(0, Math.min(1, a.t / (a.maxT || 0.22)));
   const s = 1.05;
   const facing = Math.cos(a.angle || 0) < 0 ? -1 : 1;
-  const tint = game.overdrive > 0 ? '#58e8ff' : '#ff936b';
+  const tint = game.overdrive > 0 ? '#00f5d4' : '#ff2a85';
 
   ctx.save();
   ctx.translate(a.x, a.y);
   ctx.scale(facing, 1);
   ctx.globalAlpha = ratio * 0.42;
   ctx.shadowColor = tint;
-  ctx.shadowBlur = 10;
+  ctx.shadowBlur = 12;
   ctx.fillStyle = tint;
 
-  // Blocky silhouette matching player proportions (head, torso, legs)
-  ctx.fillRect(-6 * s, -17.5 * s, 12 * s, 12 * s);
-  ctx.fillRect(-4 * s, -5.5 * s, 8 * s, 11 * s);
-  ctx.fillRect(-3.6 * s, 5 * s, 3.2 * s, 9.5 * s);
-  ctx.fillRect(0.6 * s, 5 * s, 3.2 * s, 9.5 * s);
+  // Sleek cyber-human silhouette (head, tapered jacket, legs)
+  ctx.beginPath();
+  ctx.arc(0, -11.8 * s, 5.2 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(-4.8 * s, -6 * s);
+  ctx.lineTo(4.8 * s, -6 * s);
+  ctx.lineTo(3.4 * s, 5.5 * s);
+  ctx.lineTo(-3.4 * s, 5.5 * s);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.roundRect(-3.6 * s, 5 * s, 2.8 * s, 9.5 * s, 1.4 * s);
+  ctx.roundRect(0.8 * s, 5 * s, 2.8 * s, 9.5 * s, 1.4 * s);
+  ctx.fill();
 
   ctx.restore();
 }
@@ -399,6 +553,51 @@ function drawEnergyCore(ctx, c) {
 }
 
 function drawBullet(ctx, b) {
+  if (b.weaponId === 'railgun') {
+    const col = b.color || '#c98cff';
+    const speed = Math.hypot(b.vx || 0, b.vy || 0) || 1;
+    const tx = b.x - ((b.vx || 0) / speed) * 18;
+    const ty = b.y - ((b.vy || 0) / speed) * 18;
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = b.overdrive ? 4.5 : 3.2;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(tx * 0.35 + b.x * 0.65, ty * 0.35 + b.y * 0.65);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (b.weaponId === 'launcher') {
+    const col = b.color || '#ff7043';
+    ctx.save();
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = hexToRgba(col, 0.45);
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
   if (b.overdrive) {
     const col = b.color || '#73f0ff';
     ctx.save();
@@ -534,34 +733,110 @@ function drawOverdriveOverlay(ctx, W, H) {
   ctx.restore();
 }
 
-function drawBlockyLimb(ctx, x, y, w, h, rot, topColor, botColor, split = 0.55) {
+function drawCapsuleLimb(ctx, x, y, wTop, wBot, h, rot, topColor, botColor, split = 0.58) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rot);
   const splitH = h * split;
+
+  // Upper segment (tapered)
   ctx.fillStyle = topColor;
-  ctx.fillRect(-w / 2, 0, w, splitH);
+  ctx.beginPath();
+  ctx.moveTo(-wTop / 2, 0);
+  ctx.lineTo(wTop / 2, 0);
+  ctx.lineTo(wBot / 2, splitH);
+  ctx.lineTo(-wBot / 2, splitH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Joint cap
+  ctx.beginPath();
+  ctx.arc(0, 0, wTop / 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Lower segment (forearm / boot)
   ctx.fillStyle = botColor;
-  ctx.fillRect(-w / 2, splitH, w, h - splitH);
-  ctx.strokeStyle = '#00000038';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(-w / 2 + 0.5, 0.5, w - 1, h - 1);
+  ctx.beginPath();
+  ctx.roundRect(-wBot / 2, splitH - 1, wBot, h - splitH + 1, wBot / 2);
+  ctx.fill();
   ctx.restore();
 }
 
-function drawBlockyHuman(ctx, opts) {
+function drawCyberWeapon(ctx, s, weaponId, overdrive) {
+  if (weaponId === 'hands') {
+    // Mantis cyber-blade / glowing knuckle emitter
+    ctx.shadowColor = '#00f5d4';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#00f5d4';
+    ctx.beginPath();
+    ctx.moveTo(0, 8 * s);
+    ctx.lineTo(2.4 * s, 12.5 * s);
+    ctx.lineTo(0, 15.5 * s);
+    ctx.lineTo(-1.8 * s, 11 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    return;
+  }
+
+  ctx.save();
+  if (weaponId === 'shotgun') {
+    ctx.fillStyle = '#1b2030';
+    ctx.beginPath();
+    ctx.roundRect(-2.2 * s, 7 * s, 4.4 * s, 12 * s, 1.5 * s);
+    ctx.fill();
+    ctx.fillStyle = '#ff2a85';
+    ctx.fillRect(-1.1 * s, 11 * s, 2.2 * s, 6.5 * s);
+  } else if (weaponId === 'rifle') {
+    ctx.fillStyle = '#161e2e';
+    ctx.beginPath();
+    ctx.roundRect(-1.9 * s, 7 * s, 3.8 * s, 13.5 * s, 1.4 * s);
+    ctx.fill();
+    ctx.fillStyle = '#38e8ff';
+    ctx.fillRect(-0.9 * s, 10.5 * s, 1.8 * s, 8 * s);
+  } else if (weaponId === 'railgun') {
+    ctx.fillStyle = '#1e1930';
+    ctx.beginPath();
+    ctx.roundRect(-1.7 * s, 7 * s, 3.4 * s, 16.5 * s, 1.2 * s);
+    ctx.fill();
+    ctx.shadowColor = '#c98cff';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#c98cff';
+    ctx.fillRect(-0.7 * s, 9.5 * s, 1.4 * s, 13 * s);
+  } else if (weaponId === 'launcher') {
+    ctx.fillStyle = '#202432';
+    ctx.beginPath();
+    ctx.roundRect(-2.8 * s, 7 * s, 5.6 * s, 11.5 * s, 2 * s);
+    ctx.fill();
+    ctx.fillStyle = '#ff6d38';
+    ctx.beginPath();
+    ctx.arc(0, 15 * s, 2.2 * s, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (weaponId === 'sidearm') {
+    ctx.fillStyle = '#19202e';
+    ctx.beginPath();
+    ctx.roundRect(-1.6 * s, 7.5 * s, 3.2 * s, 9.5 * s, 1.2 * s);
+    ctx.fill();
+    ctx.fillStyle = overdrive ? '#00f5d4' : '#7ef9e8';
+    ctx.fillRect(-0.8 * s, 11.5 * s, 1.6 * s, 5 * s);
+  }
+  ctx.restore();
+}
+
+function drawCyberHuman(ctx, opts) {
   const {
     x, y, s, facing, walk, moving, aimAngle,
-    skin, skinShade, hair, shirt, shirtShade,
-    pants, pantsBack, shoe, eyeBg, eyeIris,
-    glow, weaponId, punch, zombie
+    skin, hair, jacket, jacketShade, trim,
+    pants, pantsBack, boot, visor, glow, weaponId, punch, overdrive
   } = opts;
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = '#0000004d';
+
+  // Ground shadow
+  ctx.fillStyle = '#0000005c';
   ctx.beginPath();
-  ctx.ellipse(0, 15.5 * s, 7.5 * s, 2.8 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 15.5 * s, 8.2 * s, 3.1 * s, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.scale(facing, 1);
@@ -571,87 +846,230 @@ function drawBlockyHuman(ctx, opts) {
   }
 
   const swing = moving ? Math.sin(walk) * 0.55 : 0;
-  drawBlockyLimb(ctx, 0, 5 * s, 4.6 * s, 10 * s, -swing, pantsBack, shoe, 0.74);
-  drawBlockyLimb(
-    ctx,
-    0,
-    -4.5 * s,
-    4 * s,
-    9 * s,
-    zombie ? -Math.PI / 2 + 0.16 + Math.sin(walk) * 0.1 : swing * 0.65,
-    shirtShade,
-    skinShade,
-    0.45
-  );
+
+  // Back leg & back arm
+  drawCapsuleLimb(ctx, -1.2 * s, 5 * s, 4.2 * s, 3.2 * s, 10 * s, -swing, pantsBack, boot, 0.72);
+  drawCapsuleLimb(ctx, -1.5 * s, -4.5 * s, 3.6 * s, 2.8 * s, 8.8 * s, swing * 0.65, jacketShade, skin, 0.52);
   ctx.shadowBlur = 0;
 
-  drawBlockyLimb(ctx, 0, 5 * s, 4.8 * s, 10 * s, swing, pants, shoe, 0.74);
+  // Front leg
+  drawCapsuleLimb(ctx, 1.2 * s, 5 * s, 4.4 * s, 3.4 * s, 10 * s, swing, pants, boot, 0.72);
 
-  ctx.fillStyle = shirt;
-  ctx.fillRect(-4 * s, -5.5 * s, 8 * s, 11 * s);
-  ctx.fillStyle = shirtShade;
-  ctx.fillRect(-4 * s, -5.5 * s, 2.5 * s, 11 * s);
-  ctx.strokeStyle = '#00000040';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(-4 * s + 0.5, -5.5 * s + 0.5, 8 * s - 1, 11 * s - 1);
+  // Tapered tactical cyber-jacket torso
+  ctx.fillStyle = jacket;
+  ctx.beginPath();
+  ctx.moveTo(-5.2 * s, -5.5 * s);
+  ctx.quadraticCurveTo(0, -7 * s, 5.2 * s, -5.5 * s);
+  ctx.lineTo(3.8 * s, 5.8 * s);
+  ctx.quadraticCurveTo(0, 6.8 * s, -3.8 * s, 5.8 * s);
+  ctx.closePath();
+  ctx.fill();
 
+  // Jacket shadow & neon collar trim
+  ctx.fillStyle = jacketShade;
+  ctx.beginPath();
+  ctx.moveTo(-5.2 * s, -5.5 * s);
+  ctx.lineTo(-1 * s, -5.8 * s);
+  ctx.lineTo(-1.2 * s, 5.8 * s);
+  ctx.lineTo(-3.8 * s, 5.8 * s);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = trim;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-4.2 * s, -5.5 * s);
+  ctx.lineTo(4.2 * s, -5.5 * s);
+  ctx.stroke();
+
+  // Sculpted human head + hair + wrap-around cyber-visor
   ctx.fillStyle = skin;
-  ctx.fillRect(-6 * s, -17.5 * s, 12 * s, 12 * s);
-  ctx.fillStyle = skinShade;
-  ctx.fillRect(-6 * s, -17.5 * s, 3 * s, 12 * s);
+  ctx.beginPath();
+  ctx.arc(0, -11.6 * s, 5.4 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Swept-back cyberpunk hair
   ctx.fillStyle = hair;
-  ctx.fillRect(-6 * s, -17.5 * s, 12 * s, 3.2 * s);
-  ctx.fillRect(-6 * s, -14.3 * s, 3 * s, 4 * s);
+  ctx.beginPath();
+  ctx.arc(-0.6 * s, -12.4 * s, 5.5 * s, Math.PI * 0.85, Math.PI * 2.05);
+  ctx.lineTo(3.5 * s, -15.5 * s);
+  ctx.quadraticCurveTo(-2 * s, -18.5 * s, -5.8 * s, -13 * s);
+  ctx.closePath();
+  ctx.fill();
 
-  if (eyeBg) {
-    ctx.fillStyle = eyeBg;
-    ctx.fillRect(0.5 * s, -12.5 * s, 2.2 * s, 2.2 * s);
-    ctx.fillRect(3.6 * s, -12.5 * s, 2.2 * s, 2.2 * s);
-  }
-  ctx.fillStyle = eyeIris;
-  ctx.fillRect(1.5 * s, -12.5 * s, 1.6 * s, 2.2 * s);
-  ctx.fillRect(4.4 * s, -12.5 * s, 1.6 * s, 2.2 * s);
+  // Glowing cyber-visor
+  ctx.shadowColor = visor;
+  ctx.shadowBlur = 9;
+  ctx.fillStyle = visor;
+  ctx.beginPath();
+  ctx.roundRect(0.2 * s, -13.2 * s, 5.4 * s, 2.5 * s, 1.2 * s);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(2.2 * s, -12.7 * s, 2.4 * s, 0.9 * s);
 
-  ctx.fillStyle = '#00000033';
-  ctx.fillRect(1.5 * s, -8.2 * s, 3.5 * s, 1.4 * s);
-  ctx.strokeStyle = '#00000044';
-  ctx.strokeRect(-6 * s + 0.5, -17.5 * s + 0.5, 12 * s - 1, 12 * s - 1);
-
-  const armRot = zombie
-    ? -Math.PI / 2 - 0.06 - Math.sin(walk) * 0.1
-    : aimAngle - Math.PI / 2;
-
+  // Aiming front arm + weapon
+  const armRot = aimAngle - Math.PI / 2;
   ctx.save();
-  ctx.translate(0, -4.5 * s);
+  ctx.translate(0.5 * s, -4.4 * s);
   ctx.rotate(armRot);
   if (punch) ctx.translate(0, punch);
-  ctx.fillStyle = shirt;
-  ctx.fillRect(-2 * s, 0, 4 * s, 4.2 * s);
-  ctx.fillStyle = skin;
-  ctx.fillRect(-2 * s, 4.2 * s, 4 * s, 5 * s);
-  ctx.strokeStyle = '#00000038';
-  ctx.strokeRect(-2 * s + 0.5, 0.5, 4 * s - 1, 9.2 * s - 1);
-
-  if (weaponId === 'shotgun') {
-    ctx.fillStyle = '#6e4228';
-    ctx.fillRect(-2 * s, 7 * s, 4 * s, 4 * s);
-    ctx.fillStyle = '#242c30';
-    ctx.fillRect(-2.4 * s, 10.5 * s, 4.8 * s, 8.5 * s);
-    ctx.fillStyle = '#f59f4b';
-    ctx.fillRect(-1.2 * s, 14 * s, 2.4 * s, 4 * s);
-  } else if (weaponId === 'rifle') {
-    ctx.fillStyle = '#1d242b';
-    ctx.fillRect(-1.8 * s, 7 * s, 3.6 * s, 13 * s);
-    ctx.fillStyle = '#73e8ff';
-    ctx.fillRect(-1 * s, 11 * s, 2 * s, 7 * s);
-  } else if (weaponId === 'sidearm') {
-    ctx.fillStyle = '#20282b';
-    ctx.fillRect(-1.8 * s, 7.5 * s, 3.6 * s, 9.5 * s);
-    ctx.fillStyle = '#a8d2d1';
-    ctx.fillRect(-1.2 * s, 12 * s, 2.4 * s, 5.5 * s);
-  }
+  drawCapsuleLimb(ctx, 0, 0, 3.6 * s, 2.8 * s, 9 * s, 0, jacket, skin, 0.5);
+  drawCyberWeapon(ctx, s, weaponId, overdrive);
+  ctx.restore();
 
   ctx.restore();
+}
+
+function drawCyberRobot(ctx, opts) {
+  const {
+    x, y, s, facing, walk, hit, body, bodyDark,
+    eye, glow, variant, charge = 0
+  } = opts;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Ground shadow
+  ctx.fillStyle = '#00000060';
+  ctx.beginPath();
+  ctx.ellipse(0, 15 * s, 8.5 * s, 3 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.scale(facing, 1);
+
+  if (variant === 'spitter') {
+    // Hovering Plasma Artillery Drone
+    const bob = Math.sin(walk) * 2.2 * s;
+    ctx.translate(0, bob);
+
+    ctx.fillStyle = hexToRgba(glow, 0.25);
+    ctx.beginPath();
+    ctx.ellipse(0, 10 * s, 6 * s, 2.5 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = bodyDark;
+    ctx.beginPath();
+    ctx.moveTo(-7 * s, -2 * s);
+    ctx.lineTo(-10.5 * s, 4 * s);
+    ctx.lineTo(-4 * s, 3 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(0, -4 * s, 8.2 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = hexToRgba(eye, 0.65);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.shadowColor = eye;
+    ctx.shadowBlur = 10 + charge * 8;
+    ctx.fillStyle = eye;
+    ctx.beginPath();
+    ctx.arc(3.5 * s, -4 * s, (2.6 + charge * 1.1) * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(4 * s, -4.3 * s, 1 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+    return;
+  }
+
+  const swing = Math.sin(walk) * 0.5;
+  drawCapsuleLimb(ctx, -1.6 * s, 4.5 * s, 3.6 * s, 2.8 * s, 10 * s, -swing, bodyDark, '#0c101c', 0.55);
+  drawCapsuleLimb(ctx, 1.6 * s, 4.5 * s, 3.8 * s, 3 * s, 10 * s, swing, body, '#0c101c', 0.55);
+
+  if (variant === 'dasher') {
+    ctx.fillStyle = bodyDark;
+    ctx.beginPath();
+    ctx.moveTo(-4 * s, -6 * s);
+    ctx.lineTo(-10 * s, -12 * s);
+    ctx.lineTo(-2 * s, -2 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.moveTo(-5 * s, -7 * s);
+    ctx.lineTo(5.5 * s, -5 * s);
+    ctx.lineTo(3.5 * s, 6 * s);
+    ctx.lineTo(-4 * s, 5 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = bodyDark;
+    ctx.beginPath();
+    ctx.arc(0.5 * s, -11.5 * s, 5 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.shadowColor = eye;
+    ctx.shadowBlur = 9;
+    ctx.fillStyle = eye;
+    ctx.fillRect(1 * s, -12.6 * s, 4.2 * s, 1.8 * s);
+    ctx.shadowBlur = 0;
+
+    ctx.shadowColor = '#ff2a85';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#ff2a85';
+    ctx.beginPath();
+    ctx.moveTo(2 * s, -2 * s);
+    ctx.lineTo(11 * s, 2 * s);
+    ctx.lineTo(3 * s, 2.5 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
+    return;
+  }
+
+  const isBrute = variant === 'brute';
+  const torsoR = isBrute ? 6.6 * s : 5.2 * s;
+
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.roundRect(-torsoR, -6.5 * s, torsoR * 2, 12 * s, 4 * s);
+  ctx.fill();
+  ctx.strokeStyle = hexToRgba(eye, 0.45);
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  if (isBrute) {
+    ctx.fillStyle = bodyDark;
+    ctx.beginPath();
+    ctx.arc(-torsoR + 0.5 * s, -4.5 * s, 3.6 * s, 0, Math.PI * 2);
+    ctx.arc(torsoR - 0.5 * s, -4.5 * s, 3.6 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawCapsuleLimb(ctx, 1.5 * s, -3.5 * s, isBrute ? 3.8 * s : 3 * s, 2.6 * s, 8.5 * s, -Math.PI / 2.2 - Math.sin(walk) * 0.12, bodyDark, eye, 0.72);
+
+  ctx.fillStyle = bodyDark;
+  ctx.beginPath();
+  ctx.arc(0, -11.5 * s, (isBrute ? 5.8 : 5) * s, 0, Math.PI * 2);
+  ctx.fill();
+  if (!isBrute) {
+    ctx.strokeStyle = eye;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-2 * s, -16 * s);
+    ctx.lineTo(-4 * s, -20 * s);
+    ctx.stroke();
+  }
+
+  ctx.shadowColor = hit ? '#ffffff' : eye;
+  ctx.shadowBlur = 9;
+  ctx.fillStyle = hit ? '#ffffff' : eye;
+  ctx.beginPath();
+  ctx.roundRect(0.2 * s, -12.8 * s, 4.8 * s, 2.2 * s, 1.1 * s);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
   ctx.restore();
 }
 
@@ -698,7 +1116,7 @@ function drawPlayer(ctx, p) {
   const facing = Math.cos(p.angle) < 0 ? -1 : 1;
   const localAim = facing === 1 ? p.angle : Math.PI - p.angle;
   const punch = !game.hasGun && mouse.down ? Math.max(0, Math.sin(game.time * 24)) * 4 : 0;
-  drawBlockyHuman(ctx, {
+  drawCyberHuman(ctx, {
     x: p.x,
     y: p.y,
     s: 1.05,
@@ -706,20 +1124,19 @@ function drawPlayer(ctx, p) {
     walk: p.walk || 0,
     moving: p.moving,
     aimAngle: localAim,
-    skin: '#e2aa7b',
-    skinShade: '#c68b5e',
-    hair: '#4a3020',
-    shirt: overdriveActive ? '#3cc6df' : '#2ea3b8',
-    shirtShade: overdriveActive ? '#248fa3' : '#207b8c',
-    pants: '#3b4ea0',
-    pantsBack: '#2b3978',
-    shoe: '#282c34',
-    eyeBg: '#f4f6f8',
-    eyeIris: '#2c4a8a',
-    glow: overdriveActive ? '#58e8ff' : '#ff9a3d',
+    skin: '#d9b49c',
+    hair: '#17182b',
+    jacket: overdriveActive ? '#00d9be' : '#18243b',
+    jacketShade: overdriveActive ? '#009683' : '#101829',
+    trim: overdriveActive ? '#ffffff' : '#00f5d4',
+    pants: '#1f2338',
+    pantsBack: '#141726',
+    boot: '#0c0e17',
+    visor: '#00f5d4',
+    glow: overdriveActive ? '#00f5d4' : '#ff2a85',
     weaponId: game.weaponId,
     punch,
-    zombie: false
+    overdrive: overdriveActive,
   });
   ctx.restore();
   ctx.globalAlpha = 1;
@@ -772,131 +1189,51 @@ function drawEnemy(ctx, e) {
 
   if (e.type === 'spitter') {
     const walk = game.time * 8.5 + (e.phase || 0);
-    const slim = s * 0.92;
-    drawBlockyHuman(ctx, {
+    const slim = s * 0.95;
+    const charge = e.telegraph > 0 ? Math.max(0, 1 - e.telegraph / 0.35) : 0;
+    drawCyberRobot(ctx, {
       x: e.x,
       y: e.y,
       s: slim,
       facing,
       walk,
-      moving: true,
-      aimAngle: 0,
-      skin: hit ? '#e8ffbe' : '#88d94b',
-      skinShade: hit ? '#c7eb8d' : '#589e2e',
-      hair: hit ? '#e8ffbe' : '#2c5e28',
-      shirt: hit ? '#e8ffbe' : '#2c5e28',
-      shirtShade: hit ? '#c7eb8d' : '#1d401b',
-      pants: '#243a24',
-      pantsBack: '#182819',
-      shoe: '#1a201d',
-      eyeBg: null,
-      eyeIris: '#c8ff6b',
+      hit,
+      body: hit ? '#e8ffbe' : '#2a4d2c',
+      bodyDark: hit ? '#c7eb8d' : '#192e1b',
+      eye: '#b4ff5c',
       glow: '#88d94b',
-      weaponId: 'hands',
-      punch: 0,
-      zombie: true
+      variant: 'spitter',
+      charge,
     });
-
-    // Glowing acid visor & telegraph charge ring
-    ctx.save();
-    ctx.translate(e.x, e.y);
-    ctx.scale(facing, 1);
-    ctx.shadowColor = '#b4ff5c';
-    ctx.shadowBlur = 9;
-    ctx.fillStyle = '#c8ff6b';
-    ctx.fillRect(0.6 * slim, -13 * slim, 5.4 * slim, 2.4 * slim);
-
-    if (e.telegraph > 0) {
-      const charge = 0.6 + 0.4 * Math.sin(game.time * 30);
-      ctx.strokeStyle = `rgba(180, 255, 92, ${0.55 + 0.4 * charge})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(4 * slim, -9 * slim, (7 + charge * 4) * slim, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = `rgba(180, 255, 92, ${0.35 + 0.3 * charge})`;
-      ctx.beginPath();
-      ctx.arc(6 * slim, -6 * slim, 3.2 * slim, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
   } else if (e.type === 'dasher') {
     const walk = game.time * 13 + (e.phase || 0);
-    drawBlockyHuman(ctx, {
+    drawCyberRobot(ctx, {
       x: e.x,
       y: e.y,
       s,
       facing,
       walk,
-      moving: true,
-      aimAngle: 0,
-      skin: hit ? '#ffc2ce' : '#d9415d',
-      skinShade: hit ? '#eb94a6' : '#8c2237',
-      hair: hit ? '#ffc2ce' : '#24171d',
-      shirt: hit ? '#ffc2ce' : '#24171d',
-      shirtShade: hit ? '#eb94a6' : '#160d12',
-      pants: '#1c1319',
-      pantsBack: '#120b10',
-      shoe: '#2e1620',
-      eyeBg: null,
-      eyeIris: '#ffb84d',
-      glow: '#ff476f',
-      weaponId: 'hands',
-      punch: 0,
-      zombie: true
+      hit,
+      body: hit ? '#ffc2ce' : '#3a1829',
+      bodyDark: hit ? '#eb94a6' : '#1e0c15',
+      eye: '#ffd05b',
+      glow: '#ff2a85',
+      variant: 'dasher',
     });
-
-    // Jagged stalker fins & glowing amber eyes
-    ctx.save();
-    ctx.translate(e.x, e.y);
-    ctx.scale(facing, 1);
-    ctx.fillStyle = hit ? '#ffd6de' : '#d9415d';
-    // Swept head crest
-    ctx.beginPath();
-    ctx.moveTo(-6 * s, -16 * s);
-    ctx.lineTo(-10.5 * s, -20 * s);
-    ctx.lineTo(-2 * s, -17.5 * s);
-    ctx.closePath();
-    ctx.fill();
-    // Jagged back-shoulder spike
-    ctx.beginPath();
-    ctx.moveTo(-4 * s, -5 * s);
-    ctx.lineTo(-9.5 * s, -9.5 * s);
-    ctx.lineTo(-3 * s, -1.5 * s);
-    ctx.closePath();
-    ctx.fill();
-
-    // Glowing amber eyes
-    ctx.shadowColor = '#ffb84d';
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = '#ffd05b';
-    ctx.fillRect(1.3 * s, -12.7 * s, 2 * s, 2.2 * s);
-    ctx.fillRect(4.3 * s, -12.7 * s, 2 * s, 2.2 * s);
-    ctx.restore();
   } else {
     const walk = game.time * (e.type === 'brute' ? 6 : 9) + (e.phase || 0);
-    drawBlockyHuman(ctx, {
+    drawCyberRobot(ctx, {
       x: e.x,
       y: e.y,
       s,
       facing,
       walk,
-      moving: true,
-      aimAngle: 0,
-      skin: hit ? '#f3c79a' : e.type === 'brute' ? '#ad594b' : '#769c68',
-      skinShade: hit ? '#d9a679' : e.type === 'brute' ? '#874136' : '#5b7c4f',
-      hair: hit ? '#f3c79a' : e.type === 'brute' ? '#3b1f1c' : '#354d2e',
-      shirt: hit ? '#f3c79a' : e.type === 'brute' ? '#4a2c2a' : '#3b8588',
-      shirtShade: hit ? '#d9a679' : e.type === 'brute' ? '#331d1b' : '#296163',
-      pants: e.type === 'brute' ? '#2b2429' : '#3e3a6e',
-      pantsBack: e.type === 'brute' ? '#1e191d' : '#2d2a52',
-      shoe: '#1f2329',
-      eyeBg: null,
-      eyeIris: e.type === 'brute' ? '#ffd081' : '#1b2419',
-      glow: e.type === 'brute' ? '#f65e4a' : '#8bc66d',
-      weaponId: 'hands',
-      punch: 0,
-      zombie: true
+      hit,
+      body: hit ? '#f3c7ff' : e.type === 'brute' ? '#4a1c32' : '#252f4d',
+      bodyDark: hit ? '#d9a6e8' : e.type === 'brute' ? '#2e101f' : '#171d33',
+      eye: e.type === 'brute' ? '#ff2a85' : '#00f5d4',
+      glow: e.type === 'brute' ? '#ff2a85' : '#00f5d4',
+      variant: e.type === 'brute' ? 'brute' : 'infected',
     });
   }
 
@@ -936,66 +1273,50 @@ function drawBoss(ctx, e, s, facing, hit) {
     ctx.restore();
   }
 
-  // Base juggernaut frame
-  drawBlockyHuman(ctx, {
+  // Base heavy cyber-mech frame
+  drawCyberRobot(ctx, {
     x: e.x,
     y: e.y,
     s,
     facing,
     walk,
-    moving: true,
-    aimAngle: 0,
-    skin: hit ? '#ffd4dc' : '#3a4550',
-    skinShade: hit ? '#e8aab8' : '#242c34',
-    hair: hit ? '#ffffff' : '#1b2229',
-    shirt: hit ? '#ffd4dc' : '#2c353f',
-    shirtShade: hit ? '#e8aab8' : '#1c232b',
-    pants: '#222830',
-    pantsBack: '#171c22',
-    shoe: '#14181d',
-    eyeBg: null,
-    eyeIris: '#ff476f',
-    glow: e.enraged ? '#ff476f' : '#ff6038',
-    weaponId: 'hands',
-    punch: 0,
-    zombie: true
+    hit,
+    body: hit ? '#ffd4dc' : '#263042',
+    bodyDark: hit ? '#e8aab8' : '#161c29',
+    eye: '#ff2a85',
+    glow: e.enraged ? '#ff2a85' : '#00f5d4',
+    variant: 'brute',
   });
 
-  // Mech armor overlays: heavy shoulder plates, crimson visor, glowing chest core
+  // Mech armor overlays: rounded shoulder cannon pods & glowing chest reactor core
   ctx.save();
   ctx.translate(e.x, e.y);
   ctx.scale(facing, 1);
 
-  // Heavy shoulder plates
-  ctx.fillStyle = hit ? '#ffffff' : '#37424d';
-  ctx.fillRect(-7.2 * s, -7.2 * s, 4.6 * s, 6.2 * s);
-  ctx.fillRect(2.6 * s, -7.2 * s, 4.6 * s, 6.2 * s);
-  ctx.fillStyle = e.enraged ? '#ff476f' : '#ff6038';
-  ctx.fillRect(-7.2 * s, -7.2 * s, 4.6 * s, 1.5 * s);
-  ctx.fillRect(2.6 * s, -7.2 * s, 4.6 * s, 1.5 * s);
-  ctx.strokeStyle = '#00000066';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(-7.2 * s + 0.5, -7.2 * s + 0.5, 4.6 * s - 1, 6.2 * s - 1);
-  ctx.strokeRect(2.6 * s + 0.5, -7.2 * s + 0.5, 4.6 * s - 1, 6.2 * s - 1);
+  ctx.fillStyle = hit ? '#ffffff' : '#313c52';
+  ctx.beginPath();
+  ctx.roundRect(-7.6 * s, -7.8 * s, 4.6 * s, 6.2 * s, 1.8 * s);
+  ctx.roundRect(3 * s, -7.8 * s, 4.6 * s, 6.2 * s, 1.8 * s);
+  ctx.fill();
 
-  // Armored crimson visor strip
-  ctx.shadowColor = '#ff476f';
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = e.enraged ? '#ffd05b' : '#ff476f';
-  ctx.fillRect(0.2 * s, -13.2 * s, 5.8 * s, 2.5 * s);
+  ctx.fillStyle = e.enraged ? '#ffd05b' : '#ff2a85';
+  ctx.beginPath();
+  ctx.arc(-5.3 * s, -5.8 * s, 1.2 * s, 0, Math.PI * 2);
+  ctx.arc(5.3 * s, -5.8 * s, 1.2 * s, 0, Math.PI * 2);
+  ctx.fill();
 
   // Glowing crimson reactor core on chest
-  ctx.shadowColor = '#ff476f';
+  ctx.shadowColor = '#ff2a85';
   ctx.shadowBlur = e.enraged ? 16 : 10;
-  ctx.fillStyle = '#ff476f';
+  ctx.fillStyle = '#ff2a85';
   ctx.beginPath();
-  ctx.arc(0.4 * s, -0.5 * s, (2.4 + pulse * 0.45) * s, 0, Math.PI * 2);
+  ctx.arc(0.2 * s, -0.5 * s, (2.6 + pulse * 0.45) * s, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.shadowBlur = 0;
   ctx.fillStyle = '#ffe6ec';
   ctx.beginPath();
-  ctx.arc(0.4 * s, -0.5 * s, 1.15 * s, 0, Math.PI * 2);
+  ctx.arc(0.2 * s, -0.5 * s, 1.15 * s, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();

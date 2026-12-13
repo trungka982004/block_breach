@@ -1,5 +1,5 @@
 import { WEAPONS, OVERDRIVE_CONFIG } from './config.js';
-import { game, runtime } from './state.js';
+import { game, runtime, getWeaponModMultipliers, getWeaponEffectiveMaxAmmo } from './state.js';
 
 const $ = s => document.querySelector(s);
 
@@ -69,6 +69,8 @@ export function syncHud() {
   const isReady = !isOverdrive && game.energy >= game.maxEnergy;
   const dmgBoost = isOverdrive ? OVERDRIVE_CONFIG.damageMul : 1;
   const rateBoost = isOverdrive ? OVERDRIVE_CONFIG.fireRateMul : 1;
+  const wMods = getWeaponModMultipliers(w.id, game.weaponUpgrades);
+  const effectiveMaxAmmo = getWeaponEffectiveMaxAmmo(w, game.weaponUpgrades);
 
   if (ui.health) ui.health.style.width = `${Math.max(0, (game.health / game.maxHealth) * 100)}%`;
   if (ui.healthText) ui.healthText.textContent = Math.ceil(game.health);
@@ -79,7 +81,12 @@ export function syncHud() {
   if (ui.cash) ui.cash.textContent = game.cash;
   if (ui.weapon) ui.weapon.textContent = w.name;
   if (ui.weaponStats) {
-    ui.weaponStats.textContent = `DMG ${(game.damage * w.damageMul * dmgBoost).toFixed(1)}x · ${(1000 / (w.fireRate * game.rateMul * rateBoost)).toFixed(1)}/s`;
+    const ammoText = w.id === 'hands'
+      ? ''
+      : isOverdrive
+        ? 'AMMO ∞ · '
+        : `AMMO ${game.ammo?.[w.id] ?? effectiveMaxAmmo}/${effectiveMaxAmmo} · `;
+    ui.weaponStats.textContent = `${ammoText}DMG ${(game.damage * w.damageMul * dmgBoost * wMods.dmgMul).toFixed(1)}x · ${(1000 / (w.fireRate * game.rateMul * rateBoost * wMods.rateMul)).toFixed(1)}/s`;
   }
 
   if (ui.weaponSlots) {

@@ -27,9 +27,9 @@ const { game, runtime, resetGameState } = await import('../src/state.js');
 const { shopCost } = await import('../src/shop.js');
 
 describe('Config & Game State', () => {
-  it('defines all 4 weapons with valid combat stats', () => {
-    assert.equal(WEAPONS.length, 4);
-    assert.deepEqual(WEAPONS.map(w => w.id), ['hands', 'sidearm', 'shotgun', 'rifle']);
+  it('defines all 6 weapons with valid combat stats', () => {
+    assert.equal(WEAPONS.length, 6);
+    assert.deepEqual(WEAPONS.map(w => w.id), ['hands', 'sidearm', 'shotgun', 'rifle', 'railgun', 'launcher']);
     for (const w of WEAPONS) {
       assert.ok(w.fireRate > 0);
       assert.ok(w.damageMul > 0);
@@ -37,10 +37,13 @@ describe('Config & Game State', () => {
     }
   });
 
-  it('defines 5 tournament sectors with barrels, enemy chances, and boss only on Sector 05', () => {
-    assert.equal(SECTORS.length, 5);
-    assert.deepEqual(SECTORS.map(s => s.barrels), [2, 3, 3, 4, 4]);
-    assert.deepEqual(SECTORS.map(s => s.boss), [false, false, false, false, true]);
+  it('defines 10 tournament sectors with barrels, enemy chances, and bosses on Sector 05 & 10', () => {
+    assert.equal(SECTORS.length, 10);
+    assert.deepEqual(SECTORS.map(s => s.barrels), [2, 3, 3, 4, 4, 4, 5, 5, 5, 6]);
+    assert.deepEqual(
+      SECTORS.map(s => s.boss),
+      [false, false, false, false, true, false, false, false, false, true],
+    );
     assert.equal(SECTORS[0].spitterChance, 0);
     assert.ok(SECTORS[1].spitterChance > 0);
     assert.equal(SECTORS[1].dasherChance, 0);

@@ -5,8 +5,10 @@ import {
   COMBO_CONFIG,
   OVERDRIVE_CONFIG,
   BARREL_CONFIG,
+  MAP_LAYOUTS,
+  PICKUP_CONFIG,
 } from './config.js';
-import { game, runtime, keys, mouse } from './state.js';
+import { game, runtime, keys, mouse, getWeaponModMultipliers, getWeaponEffectiveMaxAmmo } from './state.js';
 import {
   sfx,
   playExplosionSfx,
@@ -80,6 +82,159 @@ function addEnergy(amount) {
   }
 }
 
+function circleIntersectsRect(cx, cy, r, rect) {
+  const nearestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+  const nearestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+  const dx = cx - nearestX;
+  const dy = cy - nearestY;
+  return dx * dx + dy * dy < r * r;
+}
+
+function resolveCircleRect(entity, rect) {
+  const r = entity.r || 14;
+  const nearestX = Math.max(rect.x, Math.min(entity.x, rect.x + rect.w));
+  const nearestY = Math.max(rect.y, Math.min(entity.y, rect.y + rect.h));
+  const dx = entity.x - nearestX;
+  const dy = entity.y - nearestY;
+  const distSq = dx * dx + dy * dy;
+  if (distSq >= r * r) return false;
+
+  if (distSq > 0.0001) {
+    const dist = Math.sqrt(distSq);
+    const push = r - dist;
+    entity.x += (dx / dist) * push;
+    entity.y += (dy / dist) * push;
+    return true;
+  }
+
+  const left = entity.x - rect.x;
+  const right = rect.x + rect.w - entity.x;
+  const top = entity.y - rect.y;
+  const bottom = rect.y + rect.h - entity.y;
+  const minSide = Math.min(left, right, top, bottom);
+  if (minSide === left) entity.x = rect.x - r;
+  else if (minSide === right) entity.x = rect.x + rect.w + r;
+  else if (minSide === top) entity.y = rect.y - r;
+  else entity.y = rect.y + rect.h + r;
+  return true;
+}
+
+export function resolveObstacles(entity) {
+  let hit = false;
+  for (const obs of game.obstacles || []) {
+    if (resolveCircleRect(entity, obs)) hit = true;
+  }
+  return hit;
+}
+
+function moveEnemyWithObstacles(e, vx, vy, dt) {
+  const prevX = e.x;
+  const prevY = e.y;
+  e.x += vx * dt;
+  e.y += vy * dt;
+  if (resolveObstacles(e)) {
+    const moved = Math.hypot(e.x - prevX, e.y - prevY);
+    const desired = Math.hypot(vx * dt, vy * dt);
+    if (desired > 0.001 && moved < desired * 0.45) {
+      const p = game.player;
+      const sx = -vy;
+      const sy = vx;
+      const dot = p ? (p.x - e.x) * sx + (p.y - e.y) * sy : 1;
+      const sign = dot >= 0 ? 1 : -1;
+      const sLen = Math.hypot(sx, sy) || 1;
+      const speed = Math.hypot(vx, vy);
+      e.x += (sx / sLen) * sign * speed * 0.75 * dt;
+      e.y += (sy / sLen) * sign * speed * 0.75 * dt;
+      resolveObstacles(e);
+    }
+  }
+}
+
+export function syncObstacleBounds() {
+  const W = runtime.W;
+  const H = runtime.H;
+  for (const obs of game.obstacles || []) {
+    const w = Math.max(28, Math.round(obs.nw * W));
+    const h = Math.max(28, Math.round(obs.nh * H));
+    obs.w = w;
+    obs.h = h;
+    obs.x = Math.round(obs.cx * W - w / 2);
+    obs.y = Math.round(obs.cy * H - h / 2);
+  }
+  if (game.player) resolveObstacles(game.player);
+  for (const e of game.enemies || []) resolveObstacles(e);
+}
+
+export function loadMapLayout(waveIndex) {
+  const layout = MAP_LAYOUTS[(Math.max(1, waveIndex) - 1) % MAP_LAYOUTS.length];
+  game.mapId = layout.id;
+  game.mapName = layout.name;
+  game.floorPattern = layout.floorPattern || 'grid';
+  game.obstacles = layout.pillars.map((p, idx) => ({
+    id: `${layout.id}-${idx}`,
+    cx: p.cx,
+    cy: p.cy,
+    nw: p.w,
+    nh: p.h,
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0,
+  }));
+  syncObstacleBounds();
+}
+
+export function refillAmmo(pct = 1) {
+  game.ammo = game.ammo || {};
+  for (const w of WEAPONS) {
+    if (!Number.isFinite(w.maxAmmo)) continue;
+    const maxAmmo = getWeaponEffectiveMaxAmmo(w, game.weaponUpgrades);
+    const cur = game.ammo[w.id] ?? maxAmmo;
+    const add = Math.ceil(w.maxAmmo * pct);
+    game.ammo[w.id] = Math.min(maxAmmo, cur + add);
+  }
+}
+
+export function spawnPickup(forcedType = null, pos = null) {
+  const W = runtime.W;
+  const H = runtime.H;
+  const pad = PICKUP_CONFIG.edgePad;
+  const px = game.player ? game.player.x : W / 2;
+  const py = game.player ? game.player.y : H / 2;
+
+  let x = pos?.x;
+  let y = pos?.y;
+  if (x == null || y == null) {
+    for (let attempt = 0; attempt < 35; attempt++) {
+      const cx = pad + Math.random() * Math.max(1, W - pad * 2);
+      const cy = pad + Math.random() * Math.max(1, H - pad * 2);
+      if (Math.hypot(cx - px, cy - py) < 85) continue;
+      if ((game.obstacles || []).some(obs => circleIntersectsRect(cx, cy, 24, obs))) continue;
+      if ((game.barrels || []).some(b => Math.hypot(cx - b.x, cy - b.y) < 42)) continue;
+      x = cx;
+      y = cy;
+      break;
+    }
+  }
+  if (x == null || y == null) return null;
+
+  const lowHp = game.health < game.maxHealth * 0.65;
+  const type = forcedType || (Math.random() < (lowHp ? 0.6 : 0.45) ? 'medkit' : 'ammo');
+  const cfg = PICKUP_CONFIG[type];
+  const pickup = {
+    type,
+    x,
+    y,
+    r: cfg.radius,
+    life: cfg.life,
+    maxLife: cfg.life,
+    pulse: Math.random() * 6.28,
+  };
+  game.pickups = game.pickups || [];
+  game.pickups.push(pickup);
+  return pickup;
+}
+
 function spawnBarrels() {
   game.barrels = [];
   const count = game.gameMode === 'tournament'
@@ -99,6 +254,10 @@ function spawnBarrels() {
       const x = padX + Math.random() * Math.max(1, W - padX * 2);
       const y = padY + Math.random() * Math.max(1, H - padY * 2);
       if (Math.hypot(x - px, y - py) < BARREL_CONFIG.minSpawnDist) continue;
+      const inObstacle = (game.obstacles || []).some(obs =>
+        circleIntersectsRect(x, y, BARREL_CONFIG.radius + 14, obs)
+      );
+      if (inObstacle) continue;
       const tooClose = game.barrels.some(
         b => Math.hypot(x - b.x, y - b.y) < BARREL_CONFIG.minBarrelDist
       );
@@ -163,12 +322,13 @@ export function startWave() {
 
   if (game.gameMode === 'tournament') {
     const sec = SECTORS[game.wave - 1];
+    const totalSectors = String(SECTORS.length).padStart(2, '0');
     game.spawnLeft = sec.count;
     game.accent = sec.accent;
-    ui.wave.textContent = `${String(game.wave).padStart(2, '0')}/05`;
+    ui.wave.textContent = `${String(game.wave).padStart(2, '0')}/${totalSectors}`;
     ui.waveSub.textContent = sec.name;
-    ui.topMetaText.innerHTML = `TOURNAMENT <span class="meta-divider">/</span> SECTOR ${String(game.wave).padStart(2, '0')} OF 05`;
-    toast(`SECTOR ${String(game.wave).padStart(2, '0')} / 05 — ${sec.name}`);
+    ui.topMetaText.innerHTML = `TOURNAMENT <span class="meta-divider">/</span> SECTOR ${String(game.wave).padStart(2, '0')} OF ${totalSectors}`;
+    toast(`SECTOR ${String(game.wave).padStart(2, '0')} / ${totalSectors} — ${sec.name}`);
   } else {
     game.spawnLeft = 4 + game.wave * 2;
     game.accent = '#ff6038';
@@ -178,7 +338,13 @@ export function startWave() {
     toast(`WAVE ${String(game.wave).padStart(2, '0')} — THEY’RE COMING`);
   }
 
+  loadMapLayout(game.wave);
+  game.pickups = [];
+  game.pickupTimer = 5.5;
+  refillAmmo(0.5);
   spawnBarrels();
+  spawnPickup('medkit');
+  spawnPickup('ammo');
 
   if (isBossWave()) {
     spawnBoss();
@@ -387,9 +553,14 @@ function kill(e, fromBarrel = false) {
     for (let i = 0; i < 4; i++) {
       spawnCoreAt(e.x, e.y, OVERDRIVE_CONFIG.bruteCoreValue);
     }
+    spawnPickup('medkit', { x: e.x - 16, y: e.y });
+    spawnPickup('ammo', { x: e.x + 16, y: e.y });
   } else {
     const coreVal = e.type === 'brute' ? OVERDRIVE_CONFIG.bruteCoreValue : OVERDRIVE_CONFIG.coreValue;
     spawnCoreAt(e.x, e.y, coreVal);
+    if ((e.type === 'brute' || e.type === 'spitter' || e.type === 'dasher') && Math.random() < 0.18) {
+      spawnPickup(null, { x: e.x, y: e.y });
+    }
     const deathColor = e.type === 'spitter'
       ? '#88d94b'
       : e.type === 'dasher'
@@ -413,12 +584,14 @@ function detonateBarrel(barrel) {
   runtime.shake = Math.max(runtime.shake, 11);
   playExplosionSfx();
 
+  const blastRadius = BARREL_CONFIG.blastRadius * (game.blastMul || 1);
+
   game.shockwaves.push({
     x: barrel.x,
     y: barrel.y,
     r: 10,
     startR: 10,
-    maxR: BARREL_CONFIG.blastRadius,
+    maxR: blastRadius,
     t: 0.34,
     maxT: 0.34,
     color: '#ff6d38',
@@ -429,23 +602,24 @@ function detonateBarrel(barrel) {
   addParticle(barrel.x, barrel.y, '#ff3b30', 10);
   addPopup(barrel.x, barrel.y - 12, 'BOOM!', '#ff6d38', 14);
 
-  const dmg = BARREL_CONFIG.enemyDamage * (game.overdrive > 0 ? OVERDRIVE_CONFIG.damageMul : 1);
+  const dmg = BARREL_CONFIG.enemyDamage * (game.blastMul || 1) * (game.overdrive > 0 ? OVERDRIVE_CONFIG.damageMul : 1);
   const targets = [...game.enemies];
   for (const e of targets) {
     if (e.hp <= 0) continue;
     const dx = e.x - barrel.x;
     const dy = e.y - barrel.y;
     const dist = Math.hypot(dx, dy);
-    if (dist <= BARREL_CONFIG.blastRadius + e.r) {
+    if (dist <= blastRadius + e.r) {
       e.hp -= dmg;
       e.hit = 0.2;
       game.stats.dmgDealt += dmg;
 
       const nx = dist > 0.001 ? dx / dist : Math.cos(Math.random() * Math.PI * 2);
       const ny = dist > 0.001 ? dy / dist : Math.sin(Math.random() * Math.PI * 2);
-      const force = (e.type === 'boss' ? 18 : 52) * (1 - dist / (BARREL_CONFIG.blastRadius + e.r + 24));
+      const force = (e.type === 'boss' ? 18 : 52) * (1 - dist / (blastRadius + e.r + 24));
       e.x = Math.max(24, Math.min(runtime.W - 24, e.x + nx * force));
       e.y = Math.max(24, Math.min(runtime.H - 24, e.y + ny * force));
+      resolveObstacles(e);
 
       addParticle(e.x, e.y, '#ff8d48', 6);
       addPopup(e.x, e.y - e.r, `-${Math.round(dmg)}`, '#ff9a3d', 12);
@@ -455,7 +629,7 @@ function detonateBarrel(barrel) {
 
   for (const other of game.barrels) {
     if (other.detonating) continue;
-    if (Math.hypot(other.x - barrel.x, other.y - barrel.y) <= BARREL_CONFIG.blastRadius + other.r) {
+    if (Math.hypot(other.x - barrel.x, other.y - barrel.y) <= blastRadius + other.r) {
       other.detonating = true;
       other.fuse = BARREL_CONFIG.chainDelay;
       other.hit = 0.14;
@@ -497,6 +671,7 @@ export function dash() {
   const len = Math.hypot(dx, dy) || 1;
   p.x += (dx / len) * 110;
   p.y += (dy / len) * 110;
+  resolveObstacles(p);
   p.x = Math.max(28, Math.min(runtime.W - 28, p.x));
   p.y = Math.max(28, Math.min(runtime.H - 28, p.y));
   p.invuln = 0.38;
@@ -554,8 +729,8 @@ function completeTournament() {
   ui.hud.classList.add('hidden');
   ui.shop.classList.add('hidden');
   ui.overEyebrow.textContent = 'TOURNAMENT COMPLETE';
-  ui.overTitle.innerHTML = 'SECTORS 1–5 <span>CLEARED.</span>';
-  ui.runSummary.textContent = `You conquered all 5 tournament sectors with ${game.totalKills} hostiles eliminated and ${Math.ceil(game.health)} HP remaining.`;
+  ui.overTitle.innerHTML = `SECTORS 1–${SECTORS.length} <span>CLEARED.</span>`;
+  ui.runSummary.textContent = `You conquered all ${SECTORS.length} tournament sectors with ${game.totalKills} hostiles eliminated and ${Math.ceil(game.health)} HP remaining.`;
   renderTelemetry();
   runtime.tournamentWins++;
   localStorage.setItem('blockreach-tournaments', runtime.tournamentWins);
@@ -577,7 +752,8 @@ function endRun() {
   ui.overTitle.innerHTML = 'RUN <span>ENDED.</span>';
 
   if (game.gameMode === 'tournament') {
-    ui.runSummary.textContent = `You fell in Sector ${String(game.wave).padStart(2, '0')} of 05 with ${game.totalKills} hostiles eliminated.`;
+    const totalSectors = String(SECTORS.length).padStart(2, '0');
+    ui.runSummary.textContent = `You fell in Sector ${String(game.wave).padStart(2, '0')} of ${totalSectors} with ${game.totalKills} hostiles eliminated.`;
   } else {
     ui.runSummary.textContent = `You survived ${game.wave} wave${game.wave === 1 ? '' : 's'} and took down ${game.totalKills} infected.`;
     runtime.best = Math.max(runtime.best, game.wave - 1);
@@ -590,6 +766,49 @@ function endRun() {
   renderTelemetry();
   syncHud();
   sfx(70, 0.5, 'sawtooth', 0.05);
+}
+
+function rollCritDamage(baseDmg) {
+  const crit = game.critChance > 0 && Math.random() < game.critChance;
+  return { dmg: crit ? baseDmg * 2 : baseDmg, crit };
+}
+
+function explodePlasmaBolt(b, directEnemy = null) {
+  const radius = (b.blastRadius || 72) * (game.blastMul || 1);
+  const splashDmg = b.damage * 0.65 * (game.blastMul || 1);
+  game.shockwaves.push({
+    x: b.x,
+    y: b.y,
+    r: 8,
+    startR: 8,
+    maxR: radius,
+    t: 0.26,
+    maxT: 0.26,
+    color: b.color || '#ff7043',
+  });
+  addParticle(b.x, b.y, b.color || '#ff7043', 12);
+  addParticle(b.x, b.y, '#ffd081', 7);
+  sfx(130, 0.14, 'sawtooth', 0.04);
+
+  for (const e of [...game.enemies]) {
+    if (e.hp <= 0 || e === directEnemy) continue;
+    const dist = Math.hypot(e.x - b.x, e.y - b.y);
+    if (dist <= radius + e.r) {
+      e.hp -= splashDmg;
+      e.hit = 0.14;
+      game.stats.dmgDealt += splashDmg;
+      addPopup(e.x, e.y - e.r, `${Math.round(splashDmg * 10) / 10}`, '#ff9a3d', 11);
+      if (e.hp <= 0) kill(e);
+    }
+  }
+
+  for (const bar of [...game.barrels]) {
+    if (Math.hypot(bar.x - b.x, bar.y - b.y) <= radius + bar.r) {
+      bar.hp -= splashDmg;
+      bar.hit = 0.14;
+      if (bar.hp <= 0) detonateBarrel(bar);
+    }
+  }
 }
 
 export function updateCombat(dt, canvas) {
@@ -628,11 +847,12 @@ export function updateCombat(dt, canvas) {
   p.walk = p.moving ? (p.walk || 0) + dt * 12 : 0;
   p.x += (dx / len) * 175 * (p.speed || 1) * speedMul * dt;
   p.y += (dy / len) * 175 * (p.speed || 1) * speedMul * dt;
+  resolveObstacles(p);
   p.x = Math.max(28, Math.min(W - 28, p.x));
   p.y = Math.max(28, Math.min(H - 28, p.y));
   p.invuln = Math.max(0, p.invuln - dt);
   p.dash = Math.max(0, p.dash - dt);
-  game.stamina = Math.min(game.maxStamina, game.stamina + 20 * staminaRegenMul * dt);
+  game.stamina = Math.min(game.maxStamina, game.stamina + 20 * staminaRegenMul * (game.staminaRegenMul || 1) * dt);
 
   const targetCanvas = canvas || document.querySelector('#game');
   if (targetCanvas) {
@@ -643,29 +863,49 @@ export function updateCombat(dt, canvas) {
   }
 
   const w = WEAPONS.find(x => x.id === game.weaponId) || WEAPONS[0];
-  const fireInterval = w.fireRate * game.rateMul * fireRateMul;
+  const wMods = getWeaponModMultipliers(w.id, game.weaponUpgrades);
+  const fireInterval = w.fireRate * game.rateMul * fireRateMul * wMods.rateMul;
 
   if (mouse.down && game.hasGun && performance.now() - runtime.lastShot > fireInterval) {
-    runtime.lastShot = performance.now();
-    const bulletColor = isOverdrive
-      ? (w.id === 'shotgun' ? '#ffe07d' : '#73f0ff')
-      : w.color;
-    for (let i = 0; i < w.pellets; i++) {
-      const a = p.angle + (Math.random() - 0.5) * w.spread;
-      game.bullets.push({
-        x: p.x + Math.cos(a) * 18,
-        y: p.y + Math.sin(a) * 18,
-        vx: Math.cos(a) * w.speed,
-        vy: Math.sin(a) * w.speed,
-        life: 0.8,
-        damage: game.damage * w.damageMul * damageMul,
-        color: bulletColor,
-        overdrive: isOverdrive,
-      });
-      game.stats.shots++;
+    const curAmmo = game.ammo?.[w.id] ?? w.maxAmmo;
+    if (!isOverdrive && curAmmo <= 0) {
+      if (runtime.lastToast <= 0) {
+        toast(`OUT OF AMMO: ${w.name} — GRAB AMMO OR PRESS [1]!`);
+        sfx(140, 0.06, 'square', 0.025);
+      }
+    } else {
+      runtime.lastShot = performance.now();
+      if (!isOverdrive && Number.isFinite(w.maxAmmo)) {
+        game.ammo = game.ammo || {};
+        game.ammo[w.id] = Math.max(0, curAmmo - 1);
+      }
+      const bulletColor = isOverdrive
+        ? (w.id === 'shotgun' ? '#ffe07d' : w.id === 'railgun' ? '#e1b5ff' : w.id === 'launcher' ? '#ff9d6e' : '#73f0ff')
+        : w.color;
+      for (let i = 0; i < w.pellets; i++) {
+        const a = p.angle + (Math.random() - 0.5) * w.spread;
+        const { dmg, crit } = rollCritDamage(game.damage * w.damageMul * damageMul * wMods.dmgMul);
+        game.bullets.push({
+          x: p.x + Math.cos(a) * 18,
+          y: p.y + Math.sin(a) * 18,
+          vx: Math.cos(a) * w.speed,
+          vy: Math.sin(a) * w.speed,
+          life: w.id === 'railgun' ? 0.65 : w.id === 'launcher' ? 0.95 : 0.8,
+          damage: dmg,
+          crit,
+          weaponId: w.id,
+          pierce: w.pierce || 0,
+          hitIds: w.pierce ? new Set() : null,
+          blastRadius: w.blastRadius || 0,
+          color: bulletColor,
+          overdrive: isOverdrive,
+        });
+        game.stats.shots++;
+      }
+      const shotFreq = w.id === 'shotgun' ? 160 : w.id === 'rifle' ? 340 : w.id === 'railgun' ? 540 : w.id === 'launcher' ? 120 : 260;
+      sfx(shotFreq, w.id === 'railgun' ? 0.09 : 0.055, w.id === 'railgun' ? 'triangle' : 'sawtooth', 0.028);
+      addParticle(p.x + Math.cos(p.angle) * 19, p.y + Math.sin(p.angle) * 19, bulletColor, 3);
     }
-    sfx(w.id === 'shotgun' ? 160 : w.id === 'rifle' ? 340 : 260, 0.055, 'sawtooth', 0.025);
-    addParticle(p.x + Math.cos(p.angle) * 19, p.y + Math.sin(p.angle) * 19, bulletColor, 3);
   }
 
   if (game.spawnLeft > 0) {
@@ -683,40 +923,59 @@ export function updateCombat(dt, canvas) {
     b.y += b.vy * dt;
     b.life -= dt;
 
+    if (b.life > 0 && (game.obstacles || []).some(obs => circleIntersectsRect(b.x, b.y, 3, obs))) {
+      if (b.blastRadius > 0) explodePlasmaBolt(b);
+      else addParticle(b.x, b.y, b.color || '#ffd081', 4);
+      b.life = 0;
+      continue;
+    }
+
     let hitSomething = false;
     for (const e of game.enemies) {
-      if (e.hp > 0 && Math.hypot(e.x - b.x, e.y - b.y) < e.r + 4) {
+      if (e.hp > 0 && (!b.hitIds || !b.hitIds.has(e)) && Math.hypot(e.x - b.x, e.y - b.y) < e.r + 4) {
         e.hp -= b.damage;
         e.hit = 0.12;
-        b.life = 0;
+        if (b.hitIds) b.hitIds.add(e);
         hitSomething = true;
         game.stats.hits++;
         game.stats.dmgDealt += b.damage;
         addEnergy(OVERDRIVE_CONFIG.hitEnergy);
-        addParticle(b.x, b.y, b.overdrive ? '#73f0ff' : '#ff684c', 4);
+        addParticle(b.x, b.y, b.overdrive ? '#73f0ff' : b.color || '#ff684c', 4);
         addPopup(
           e.x + (Math.random() - 0.5) * 12,
           e.y - e.r,
-          `${Math.round(b.damage * 10) / 10}`,
-          b.overdrive ? '#73f0ff' : '#ffe4b5',
-          11
+          b.crit ? `CRIT ${Math.round(b.damage * 10) / 10}!` : `${Math.round(b.damage * 10) / 10}`,
+          b.crit ? '#ffd05b' : b.overdrive ? '#73f0ff' : '#ffe4b5',
+          b.crit ? 13 : 11
         );
+        if (b.blastRadius > 0) explodePlasmaBolt(b, e);
         if (e.hp <= 0) kill(e);
-        break;
+        if (b.pierce > 1) {
+          b.pierce--;
+        } else {
+          b.life = 0;
+          break;
+        }
       }
     }
 
-    if (!hitSomething && b.life > 0) {
+    if (b.life > 0 && (!hitSomething || b.pierce > 0)) {
       for (const bar of game.barrels) {
-        if (Math.hypot(bar.x - b.x, bar.y - b.y) < bar.r + 4) {
+        if ((!b.hitIds || !b.hitIds.has(bar)) && Math.hypot(bar.x - b.x, bar.y - b.y) < bar.r + 4) {
           bar.hp -= b.damage;
           bar.hit = 0.14;
-          b.life = 0;
+          if (b.hitIds) b.hitIds.add(bar);
           game.stats.hits++;
           addParticle(b.x, b.y, '#ffd081', 5);
           sfx(170, 0.06, 'triangle', 0.03);
+          if (b.blastRadius > 0) explodePlasmaBolt(b);
           if (bar.hp <= 0) detonateBarrel(bar);
-          break;
+          if (b.pierce > 1) {
+            b.pierce--;
+          } else {
+            b.life = 0;
+            break;
+          }
         }
       }
     }
@@ -767,11 +1026,9 @@ export function updateCombat(dt, canvas) {
         }
       } else {
         if (d > cfg.rangeMax) {
-          e.x += Math.cos(a) * e.speed * dt;
-          e.y += Math.sin(a) * e.speed * dt;
+          moveEnemyWithObstacles(e, Math.cos(a) * e.speed, Math.sin(a) * e.speed, dt);
         } else if (d < cfg.rangeMin) {
-          e.x -= Math.cos(a) * e.speed * 0.65 * dt;
-          e.y -= Math.sin(a) * e.speed * 0.65 * dt;
+          moveEnemyWithObstacles(e, -Math.cos(a) * e.speed * 0.65, -Math.sin(a) * e.speed * 0.65, dt);
           e.x = Math.max(24, Math.min(W - 24, e.x));
           e.y = Math.max(24, Math.min(H - 24, e.y));
         }
@@ -787,6 +1044,11 @@ export function updateCombat(dt, canvas) {
         e.dashTime -= dt;
         e.x += Math.cos(e.dashAngle) * cfg.dashSpeed * dt;
         e.y += Math.sin(e.dashAngle) * cfg.dashSpeed * dt;
+        if (resolveObstacles(e)) {
+          e.dashTime = 0;
+          e.cooldown = cfg.cooldown;
+          addParticle(e.x, e.y, '#ff476f', 5);
+        }
         e.x = Math.max(20, Math.min(W - 20, e.x));
         e.y = Math.max(20, Math.min(H - 20, e.y));
         if (e.dashTime <= 0) {
@@ -800,8 +1062,7 @@ export function updateCombat(dt, canvas) {
       } else {
         e.cooldown = Math.max(0, (e.cooldown || 0) - dt);
         if (d > e.r + p.r + 3) {
-          e.x += Math.cos(a) * e.speed * dt;
-          e.y += Math.sin(a) * e.speed * dt;
+          moveEnemyWithObstacles(e, Math.cos(a) * e.speed, Math.sin(a) * e.speed, dt);
         }
         if (d <= cfg.chargeRange && e.cooldown <= 0) {
           e.telegraph = cfg.telegraphTime;
@@ -837,6 +1098,7 @@ export function updateCombat(dt, canvas) {
         const slamSpeed = e.enraged ? 380 : 330;
         e.x += Math.cos(e.dashAngle) * slamSpeed * dt;
         e.y += Math.sin(e.dashAngle) * slamSpeed * dt;
+        resolveObstacles(e);
         e.x = Math.max(30, Math.min(W - 30, e.x));
         e.y = Math.max(30, Math.min(H - 30, e.y));
         if (e.dashTime <= 0) {
@@ -859,8 +1121,7 @@ export function updateCombat(dt, canvas) {
         }
       } else {
         if (d > e.r + p.r + 3) {
-          e.x += Math.cos(a) * e.speed * dt;
-          e.y += Math.sin(a) * e.speed * dt;
+          moveEnemyWithObstacles(e, Math.cos(a) * e.speed, Math.sin(a) * e.speed, dt);
         }
         e.fireCd -= dt;
         e.chargeCd -= dt;
@@ -888,8 +1149,7 @@ export function updateCombat(dt, canvas) {
         }
       }
     } else if (d > e.r + p.r + 3) {
-      e.x += Math.cos(a) * e.speed * dt;
-      e.y += Math.sin(a) * e.speed * dt;
+      moveEnemyWithObstacles(e, Math.cos(a) * e.speed, Math.sin(a) * e.speed, dt);
     }
 
     const contactDist = Math.hypot(p.x - e.x, p.y - e.y);
@@ -924,6 +1184,11 @@ export function updateCombat(dt, canvas) {
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     b.life -= dt;
+    if (b.life > 0 && (game.obstacles || []).some(obs => circleIntersectsRect(b.x, b.y, b.r || 4, obs))) {
+      addParticle(b.x, b.y, b.color || '#b4ff5c', 4);
+      b.life = 0;
+      continue;
+    }
     if (b.life > 0 && p.invuln <= 0 && Math.hypot(p.x - b.x, p.y - b.y) < b.r + p.r - 2) {
       b.life = 0;
       game.health -= b.damage;
@@ -954,7 +1219,7 @@ export function updateCombat(dt, canvas) {
 
     if (enemyTarget) {
       runtime.lastShot = performance.now();
-      const dmg = game.damage * w.damageMul * damageMul;
+      const { dmg, crit } = rollCritDamage(game.damage * w.damageMul * damageMul * wMods.dmgMul);
       enemyTarget.hp -= dmg;
       enemyTarget.hit = 0.16;
       game.stats.shots++;
@@ -962,7 +1227,13 @@ export function updateCombat(dt, canvas) {
       game.stats.dmgDealt += dmg;
       addEnergy(OVERDRIVE_CONFIG.hitEnergy);
       addParticle(enemyTarget.x, enemyTarget.y, isOverdrive ? '#73f0ff' : '#f8a561', 6);
-      addPopup(enemyTarget.x, enemyTarget.y - enemyTarget.r, `${Math.round(dmg * 10) / 10}`, isOverdrive ? '#73f0ff' : '#ffe4b5', 11);
+      addPopup(
+        enemyTarget.x,
+        enemyTarget.y - enemyTarget.r,
+        crit ? `CRIT ${Math.round(dmg * 10) / 10}!` : `${Math.round(dmg * 10) / 10}`,
+        crit ? '#ffd05b' : isOverdrive ? '#73f0ff' : '#ffe4b5',
+        crit ? 13 : 11
+      );
       sfx(110, 0.08, 'triangle', 0.035);
       if (enemyTarget.hp <= 0) kill(enemyTarget);
     } else {
@@ -975,7 +1246,7 @@ export function updateCombat(dt, canvas) {
 
       if (barrelTarget) {
         runtime.lastShot = performance.now();
-        const dmg = game.damage * w.damageMul * damageMul;
+        const dmg = game.damage * w.damageMul * damageMul * wMods.dmgMul;
         barrelTarget.hp -= dmg;
         barrelTarget.hit = 0.14;
         game.stats.shots++;
@@ -1001,19 +1272,21 @@ export function updateCombat(dt, canvas) {
     c.x = Math.max(24, Math.min(W - 24, c.x));
     c.y = Math.max(24, Math.min(H - 24, c.y));
 
+    const magnetR = OVERDRIVE_CONFIG.magnetRadius * (game.coreMagnetMul || 1);
     const cdx = p.x - c.x;
     const cdy = p.y - c.y;
     const dist = Math.hypot(cdx, cdy);
-    if (dist < OVERDRIVE_CONFIG.magnetRadius && dist > 0.001) {
-      const pull = 280 + (1 - dist / OVERDRIVE_CONFIG.magnetRadius) * 240;
+    if (dist < magnetR && dist > 0.001) {
+      const pull = 280 + (1 - dist / magnetR) * 240;
       c.x += (cdx / dist) * pull * dt;
       c.y += (cdy / dist) * pull * dt;
     }
 
     if (Math.hypot(p.x - c.x, p.y - c.y) < OVERDRIVE_CONFIG.collectRadius) {
       if (game.overdrive <= 0) {
-        addEnergy(c.value);
-        addPopup(c.x, c.y - 10, `+${c.value} NRG`, '#58e8ff', 11);
+        const energyGain = Math.round(c.value * (game.coreEnergyMul || 1));
+        addEnergy(energyGain);
+        addPopup(c.x, c.y - 10, `+${energyGain} NRG`, '#58e8ff', 11);
       } else {
         game.overdrive = Math.min(game.overdriveDuration, game.overdrive + 0.45);
         addPopup(c.x, c.y - 10, '+0.45s OD', '#58e8ff', 11);
@@ -1027,6 +1300,52 @@ export function updateCombat(dt, canvas) {
     remainingCores.push(c);
   }
   game.cores = remainingCores;
+
+  game.pickupTimer = (game.pickupTimer ?? PICKUP_CONFIG.spawnInterval) - dt;
+  if (game.pickupTimer <= 0) {
+    game.pickupTimer = PICKUP_CONFIG.spawnInterval;
+    if ((game.pickups || []).length < PICKUP_CONFIG.maxOnMap) {
+      spawnPickup();
+    }
+  }
+
+  const remainingPickups = [];
+  for (const item of game.pickups || []) {
+    item.life -= dt;
+    if (item.life <= 0) continue;
+    item.pulse += dt * 4.5;
+
+    const idx = p.x - item.x;
+    const idy = p.y - item.y;
+    const dist = Math.hypot(idx, idy);
+    if (dist < PICKUP_CONFIG.magnetRadius && dist > 0.001) {
+      const pull = 210 + (1 - dist / PICKUP_CONFIG.magnetRadius) * 180;
+      item.x += (idx / dist) * pull * dt;
+      item.y += (idy / dist) * pull * dt;
+    }
+
+    if (Math.hypot(p.x - item.x, p.y - item.y) < PICKUP_CONFIG.collectRadius) {
+      if (item.type === 'medkit') {
+        const before = game.health;
+        game.health = Math.min(game.maxHealth, game.health + PICKUP_CONFIG.medkit.heal);
+        const healed = Math.round(game.health - before);
+        addPopup(item.x, item.y - 10, healed > 0 ? `+${healed} HP` : 'FULL HP', '#ff6b6b', 12);
+        addParticle(item.x, item.y, '#ff5b52', 7);
+        addParticle(item.x, item.y, '#ffffff', 4);
+        sfx(580, 0.09, 'sine', 0.035);
+      } else {
+        refillAmmo(PICKUP_CONFIG.ammo.refillPct);
+        addEnergy(PICKUP_CONFIG.ammo.energyBonus);
+        addPopup(item.x, item.y - 10, '+AMMO', '#f2c55e', 12);
+        addParticle(item.x, item.y, '#f2c55e', 7);
+        addParticle(item.x, item.y, '#ffffff', 4);
+        sfx(460, 0.08, 'triangle', 0.035);
+      }
+      continue;
+    }
+    remainingPickups.push(item);
+  }
+  game.pickups = remainingPickups;
 
   for (const s of game.shockwaves) {
     s.t -= dt;
