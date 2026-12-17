@@ -22,7 +22,8 @@ const REMOTE_CONNECT_TIMEOUT_MS = 3000;
 const PING_INTERVAL_MS = 3000;
 
 function getConfiguredServerUrl(): string | null {
-  const raw = import.meta.env?.VITE_SERVER_URL;
+  const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
+  const raw = meta.env?.VITE_SERVER_URL;
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim().replace(/\/+$/, '');
   return trimmed.length > 0 ? trimmed : null;
