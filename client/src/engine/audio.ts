@@ -1,0 +1,185 @@
+import type { SimEvent, WeaponId } from '../../../shared/src/types.js';
+
+export class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private enabled = true;
+
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  toggle(): boolean {
+    this.enabled = !this.enabled;
+    if (this.enabled) {
+      this.tone(440, 0.08, 'sine', 0.03);
+    }
+    return this.enabled;
+  }
+
+  resume(): void {
+    if (!this.enabled) return;
+    try {
+      this.ctx ??= new AudioContext();
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+    } catch {
+      // Ignore blocked AudioContext
+    }
+  }
+
+  private tone(
+    freq = 220,
+    dur = 0.07,
+    type: OscillatorType = 'square',
+    vol = 0.032,
+    freqEnd?: number
+  ): void {
+    if (!this.enabled) return;
+    try {
+      this.ctx ??= new AudioContext();
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (freqEnd !== undefined) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + dur);
+      }
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur);
+    } catch {
+      // Ignore WebAudio errors
+    }
+  }
+
+  playShot(weaponId?: WeaponId, overdrive = false): void {
+    const pitchBoost = overdrive ? 1.18 : 1;
+    if (weaponId === 'hands') {
+      this.tone(135 * pitchBoost, 0.08, 'triangle', 0.032, 75);
+    } else if (weaponId === 'shotgun') {
+      this.tone(155 * pitchBoost, 0.09, 'sawtooth', 0.034, 58);
+    } else if (weaponId === 'rifle') {
+      this.tone(360 * pitchBoost, 0.048, 'sawtooth', 0.022, 220);
+    } else if (weaponId === 'railgun') {
+      this.tone(820 * pitchBoost, 0.14, 'sawtooth', 0.034, 190);
+      this.tone(1240 * pitchBoost, 0.09, 'sine', 0.022, 460);
+    } else if (weaponId === 'launcher') {
+      this.tone(128 * pitchBoost, 0.16, 'triangle', 0.044, 42);
+      this.tone(215 * pitchBoost, 0.12, 'sawtooth', 0.028, 76);
+    } else {
+      this.tone(265 * pitchBoost, 0.058, 'sawtooth', 0.025, 160);
+    }
+  }
+
+  playHit(): void {
+    this.tone(160, 0.05, 'triangle', 0.02, 95);
+  }
+
+  playExplosion(): void {
+    this.tone(110, 0.28, 'sawtooth', 0.055, 34);
+    this.tone(62, 0.34, 'triangle', 0.06, 26);
+  }
+
+  playOverdrive(): void {
+    this.tone(330, 0.1, 'sine', 0.035, 520);
+    window.setTimeout(() => this.tone(520, 0.12, 'triangle', 0.035, 780), 65);
+    window.setTimeout(() => this.tone(780, 0.18, 'sine', 0.038, 1040), 130);
+  }
+
+  playPickup(kind?: 'medkit' | 'ammo' | 'core'): void {
+    if (kind === 'medkit') {
+      this.tone(520, 0.08, 'sine', 0.03, 740);
+      window.setTimeout(() => this.tone(740, 0.12, 'sine', 0.03, 980), 60);
+    } else if (kind === 'ammo') {
+      this.tone(420, 0.07, 'square', 0.024, 620);
+    } else {
+      this.tone(680, 0.075, 'sine', 0.028, 960);
+    }
+  }
+
+  playLevelUp(): void {
+    this.tone(523, 0.1, 'sine', 0.036);
+    window.setTimeout(() => this.tone(659, 0.12, 'sine', 0.036), 80);
+    window.setTimeout(() => this.tone(784, 0.18, 'sine', 0.038), 160);
+  }
+
+  playBossSpawn(): void {
+    this.tone(130, 0.25, 'sawtooth', 0.045, 70);
+    window.setTimeout(() => this.tone(95, 0.35, 'sawtooth', 0.05, 45), 180);
+  }
+
+  playBossEnrage(): void {
+    this.tone(220, 0.18, 'sawtooth', 0.045, 440);
+    window.setTimeout(() => this.tone(140, 0.26, 'sawtooth', 0.05, 65), 120);
+  }
+
+  playWaveClear(): void {
+    this.tone(440, 0.1, 'triangle', 0.032);
+    window.setTimeout(() => this.tone(587, 0.14, 'triangle', 0.034), 90);
+  }
+
+  playPlayerDown(): void {
+    this.tone(140, 0.35, 'sawtooth', 0.048, 42);
+  }
+
+  playDash(): void {
+    this.tone(360, 0.09, 'sine', 0.028, 180);
+  }
+
+  playShopBuy(): void {
+    this.tone(540, 0.09, 'sine', 0.032, 720);
+  }
+
+  handleEvents(events: readonly SimEvent[]): void {
+    let shotPlayed = false;
+    let hitPlayed = false;
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'shot':
+          if (!shotPlayed) {
+            this.playShot(ev.weaponId);
+            shotPlayed = true;
+          }
+          break;
+        case 'hit':
+          if (!hitPlayed) {
+            this.playHit();
+            hitPlayed = true;
+          }
+          break;
+        case 'explosion':
+          this.playExplosion();
+          break;
+        case 'overdrive':
+          this.playOverdrive();
+          break;
+        case 'pickup':
+          this.playPickup(ev.pickupType);
+          break;
+        case 'levelup':
+          this.playLevelUp();
+          break;
+        case 'boss_spawn':
+          this.playBossSpawn();
+          break;
+        case 'boss_enrage':
+          this.playBossEnrage();
+          break;
+        case 'wave_clear':
+          this.playWaveClear();
+          break;
+        case 'player_down':
+          this.playPlayerDown();
+          break;
+        case 'dash':
+          this.playDash();
+          break;
+      }
+    }
+  }
+}

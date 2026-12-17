@@ -3,33 +3,258 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#090d12" />
-  <title>BLOCKREACH</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/src/style.css" />
+  <meta name="theme-color" content="#060911" />
+  <title>BLOCKREACH // NIGHTGRID PROTOCOL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=DM+Mono:wght@400;500&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/client/src/ui/style.css" />
 </head>
 <body>
   <main class="shell">
-    <header class="topbar"><a class="brand" href="#" aria-label="BLOCKREACH home"><span class="brand-mark">B</span><span>BLOCK<span class="brand-accent">REACH</span></span></a><div class="top-meta"><span class="live-dot"></span> <span id="topMetaText">TOURNAMENT <span class="meta-divider">/</span> SECTORS 01–10</span></div><button class="icon-btn" id="soundBtn" title="Toggle sound" aria-label="Toggle sound">♫</button></header>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="BLOCKREACH home">
+        <span class="brand-mark">B</span>
+        <span>BLOCK<span class="brand-accent">REACH</span></span>
+      </a>
+      <div class="top-meta">
+        <div class="conn-pill offline" id="connPill">
+          <span class="conn-dot"></span>
+          <span id="connText">CONNECTING...</span>
+        </div>
+        <span class="meta-divider">/</span>
+        <span id="topMetaText">NIGHTGRID SECTORS 01–10</span>
+      </div>
+      <button class="icon-btn" id="soundBtn" title="Toggle sound" aria-label="Toggle sound">♫</button>
+    </header>
+
     <section class="game-frame" id="gameFrame">
-      <canvas id="game" aria-label="BLOCKREACH arena game"></canvas>
-      <div class="scanlines"></div>
-      <div class="hud hidden" id="hud">
-        <div class="hud-top"><div class="hud-card"><span class="hud-label">VITALS</span><div class="health-line"><span class="heart">♥</span><div class="bar"><i id="healthFill"></i></div><b id="healthText">100</b></div><div class="xp-line"><span class="hud-label" id="levelText">LVL 01</span><div class="bar xp"><i id="xpFill"></i></div></div></div><div class="wave-card"><span class="hud-label" id="waveLabel">SECTOR</span><strong id="waveText">01</strong><small id="waveSub">INCOMING</small></div><div class="hud-card right"><span class="hud-label">CREDITS</span><strong class="credits"><span>¢</span><b id="cashText">0</b></strong></div></div>
-        <div class="boss-hud hidden" id="bossHud"><div class="boss-head"><span class="hud-label" id="bossName">WARDEN MK-V</span><span id="bossHpText">100 / 100</span></div><div class="bar boss-bar"><i id="bossHpFill"></i></div></div>
-        <div class="combo-badge hidden" id="comboBadge"><span id="comboText">x2 STREAK</span></div>
-        <div class="hud-bottom"><div class="weapon-card" id="weaponCard" title="Click or press 1-6 / Q / Scroll to switch weapon"><span class="weapon-icon">⌁</span><div><span class="hud-label">CYBER-ARM <span id="weaponStats">DMG 1.0x</span></span><strong id="weaponName">MANTIS FISTS</strong></div><div class="weapon-slots" id="weaponSlots"><span class="weapon-key active" data-w="hands">1</span><span class="weapon-key locked" data-w="sidearm">2</span><span class="weapon-key locked" data-w="shotgun">3</span><span class="weapon-key locked" data-w="rifle">4</span><span class="weapon-key locked" data-w="railgun">5</span><span class="weapon-key locked" data-w="launcher">6</span></div></div><div class="stamina-card"><div class="stamina-head"><span class="hud-label">STAMINA</span><span id="staminaText">100</span></div><div class="bar stamina"><i id="staminaFill"></i></div></div><div class="overdrive-card" id="overdriveCard"><div class="overdrive-head"><span class="hud-label">OVERDRIVE</span><span id="energyText">0%</span></div><div class="bar overdrive"><i id="energyFill"></i></div><small class="overdrive-hint" id="overdriveHint">COLLECT CORES</small></div><div class="objective"><span class="objective-dot"></span><span id="objectiveText">ELIMINATE ALL HOSTILES</span></div></div>
+      <!-- Dedicated Top HUD Bar (above canvas, never overlaps gameplay) -->
+      <div class="hud-top hidden" id="hudTop">
+        <div class="hud-card vitals-card">
+          <span class="hud-label">VITALS</span>
+          <div class="health-line">
+            <span class="heart">♥</span>
+            <div class="bar"><i id="healthFill"></i></div>
+            <b id="healthText">100</b>
+          </div>
+          <div class="xp-line">
+            <span class="hud-label" id="levelText">LVL 01</span>
+            <div class="bar xp"><i id="xpFill"></i></div>
+          </div>
+        </div>
+
+        <div class="wave-card">
+          <span class="hud-label" id="waveLabel">SECTOR</span>
+          <strong id="waveText">01/10</strong>
+          <small id="waveSub">01 NEON SLUMS</small>
+        </div>
+
+        <div class="squad-strip hidden" id="squadStrip"></div>
+
+        <div class="hud-card right">
+          <span class="hud-label">EDDIES</span>
+          <strong class="credits"><span>¢</span><b id="cashText">0</b></strong>
+        </div>
+      </div>
+
+      <!-- Unobstructed Arena Canvas Area -->
+      <div class="canvas-wrap">
+        <canvas id="game" aria-label="BLOCKREACH arena game"></canvas>
+        <div class="scanlines"></div>
+
+        <div class="boss-hud hidden" id="bossHud">
+          <div class="boss-head">
+            <span class="hud-label" id="bossName">WARDEN MK-V</span>
+            <span id="bossHpText">100 / 100</span>
+          </div>
+          <div class="bar boss-bar"><i id="bossHpFill"></i></div>
+        </div>
+
+        <div class="combo-badge hidden" id="comboBadge">
+          <span id="comboText">x2 STREAK</span>
+        </div>
+
         <div class="toast hidden" id="toast"></div>
       </div>
-      <div class="overlay" id="startScreen"><div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> NETRUNNER PROTOCOL // 2089 <span class="eyebrow-line"></span></div><h1>BLOCK<span>REACH</span></h1><p class="hero-sub">MEGACORP SECTORS 01–10. ONE EDGERUNNER.</p><p class="hero-desc">Breach all ten neon quarantine sectors to take the grid.<br>Slot cyberware between sectors. Survive the Spire.</p><div class="start-actions"><button class="primary-btn" id="startBtn"><span>BREACH · SECTORS 1–10</span><b>↗</b></button><button class="secondary-btn" id="endlessBtn"><span>ENDLESS NIGHTGRID</span><b>→</b></button></div><div class="mode-note"><span class="mode-icon">◈</span><span>TOURNAMENTS WON <b id="tournamentWins">00</b></span><span class="mode-sep">•</span><span>ENDLESS BEST <b id="bestScore">00</b> WAVES</span></div></div><div class="start-side"><div class="cube-art"><div class="cube-glow"></div><div class="hero-cube"><i class="eye eye-left"></i><i class="eye eye-right"></i><i class="mouth"></i><i class="cube-scar"></i></div><div class="cube-shadow"></div><span class="art-crosshair">+</span><span class="art-label">RUNNER 01<br><b>JACKED IN</b></span></div><div class="controls"><span class="hud-label">CYBERDECK MANUAL</span><div class="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>MOVE</span></div><div class="control-row"><kbd class="wide">MOUSE</kbd><span>AIM & FIRE</span></div><div class="control-row"><kbd class="wide">SPACE</kbd><span>CYBER-DASH</span></div><div class="control-row"><kbd>E</kbd><kbd class="wide">RMB</kbd><span>OVERDRIVE</span></div></div></div><div class="corner-stamp">N C <span>·</span> 89</div></div>
-      <div class="shop-overlay hidden" id="shopScreen"><div class="shop-panel"><div class="shop-head"><div><span class="eyebrow">SECTOR BREACHED</span><h2>RIPPER<span>DOC</span></h2><p>Spend credchips. Slot cyberware. Jack back in.</p></div><div class="shop-cash">¢ <b id="shopCash">0</b></div></div><div class="shop-grid" id="shopGrid"></div><button class="primary-btn continue-btn" id="continueBtn"><span>JACK IN NEXT SECTOR</span><b>→</b></button><div class="shop-foot">PRESS <kbd>ENTER</kbd> TO CONTINUE</div></div></div>
-      <div class="pause-overlay hidden" id="pauseScreen"><div class="pause-card"><span class="eyebrow">NEURAL LINK PAUSED</span><h2>TAKE A <span>BREATHER.</span></h2><p>Corp sec-bots are still on the grid.</p><button class="primary-btn" id="resumeBtn"><span>JACK BACK IN</span><b>→</b></button><button class="text-btn" id="restartBtn">REBOOT RUN</button></div></div>
-      <div class="gameover-overlay hidden" id="gameOverScreen"><div class="pause-card over-card"><span class="eyebrow" id="overEyebrow">SUBJECT DOWN</span><h2 id="overTitle">RUN <span>ENDED.</span></h2><p id="runSummary">You survived 0 waves.</p><div class="telemetry-grid" id="telemetryGrid"></div><div class="over-actions"><button class="primary-btn" id="againBtn"><span>TRY AGAIN</span><b>↻</b></button><button class="secondary-btn" id="menuBtn"><span>MAIN MENU</span><b>⌂</b></button></div></div></div>
+
+      <!-- Dedicated Bottom HUD Bar (below canvas, never overlaps gameplay) -->
+      <div class="hud-bottom hidden" id="hudBottom">
+        <div class="weapon-card" id="weaponCard" title="Click or press 1-6 / Q / Scroll to switch weapon">
+          <span class="weapon-icon">⌁</span>
+          <div class="weapon-info">
+            <span class="hud-label">EQUIPPED <span id="weaponStats">DMG 1.0x</span></span>
+            <strong id="weaponName">MANTIS FISTS</strong>
+          </div>
+          <div class="ammo-box" id="ammoText">INF</div>
+          <div class="weapon-slots" id="weaponSlots">
+            <span class="weapon-key active" data-w="hands">1</span>
+            <span class="weapon-key locked" data-w="sidearm">2</span>
+            <span class="weapon-key locked" data-w="shotgun">3</span>
+            <span class="weapon-key locked" data-w="rifle">4</span>
+            <span class="weapon-key locked" data-w="railgun">5</span>
+            <span class="weapon-key locked" data-w="launcher">6</span>
+          </div>
+        </div>
+
+        <div class="stamina-card">
+          <div class="stamina-head">
+            <span class="hud-label">STAMINA</span>
+            <span id="staminaText">100/100</span>
+          </div>
+          <div class="bar stamina"><i id="staminaFill"></i></div>
+        </div>
+
+        <div class="overdrive-card" id="overdriveCard">
+          <div class="overdrive-head">
+            <span class="hud-label">OVERDRIVE</span>
+            <span id="energyText">0%</span>
+          </div>
+          <div class="bar overdrive"><i id="energyFill"></i></div>
+          <small class="overdrive-hint" id="overdriveHint">COLLECT CORES</small>
+        </div>
+
+        <div class="objective">
+          <span class="objective-dot"></span>
+          <span id="objectiveText">ELIMINATE ALL HOSTILES</span>
+        </div>
+      </div>
+
+      <!-- Start Screen Overlay -->
+      <div class="overlay" id="startScreen">
+        <div class="start-left">
+          <div class="eyebrow">
+            <span class="eyebrow-line"></span> NIGHTGRID PROTOCOL v2.0 <span class="eyebrow-line"></span>
+          </div>
+          <h1>BLOCK<span>REACH</span></h1>
+          <p class="hero-sub">CYBERPUNK ARENA BREACH · SOLO &amp; 4-PLAYER CO-OP</p>
+          <p class="hero-desc">
+            Jack into ten hostile corporate sectors or survive the Endless Nightgrid.<br />
+            Upgrade cyberware at the Ripperdoc. Chain barrel blasts. Engage Overdrive.
+          </p>
+
+          <div class="callsign-row">
+            <label for="callsignInput" class="hud-label">CALLSIGN (GUEST)</label>
+            <input id="callsignInput" type="text" maxlength="16" placeholder="RUNNER" autocomplete="off" />
+          </div>
+
+          <div class="start-actions">
+            <button class="primary-btn" id="startSoloBtn">
+              <span>SOLO BREACH · SECTORS 1–10</span><b>↗</b>
+            </button>
+            <button class="secondary-btn" id="startEndlessBtn">
+              <span>ENDLESS NIGHTGRID</span><b>→</b>
+            </button>
+          </div>
+
+          <div class="coop-box">
+            <div class="coop-head">
+              <span class="hud-label">CO-OP SQUAD LINK (UP TO 4 RUNNERS)</span>
+              <span class="coop-status" id="coopStatusHint">ONLINE READY</span>
+            </div>
+            <div class="coop-controls">
+              <select id="coopModeSelect" aria-label="Co-op game mode">
+                <option value="tournament">TOURNAMENT 1–10</option>
+                <option value="endless">ENDLESS GRID</option>
+              </select>
+              <button class="secondary-btn compact" id="createCoopBtn"><span>CREATE ROOM</span><b>+</b></button>
+              <div class="join-group">
+                <input id="roomCodeInput" type="text" maxlength="6" placeholder="CODE" autocomplete="off" aria-label="Room code" />
+                <button class="primary-btn compact" id="joinCoopBtn"><span>JOIN</span><b>→</b></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="start-right">
+          <div class="leaderboard-card">
+            <div class="lb-head">
+              <span class="hud-label">TOP VERIFIED RUNS</span>
+              <span class="lb-tag" id="lbSourceTag">NET</span>
+            </div>
+            <div class="lb-list" id="startLeaderboard">
+              <div class="lb-empty">NO RUNS RECORDED YET</div>
+            </div>
+          </div>
+
+          <div class="controls">
+            <span class="hud-label">FIELD MANUAL</span>
+            <div class="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>MOVE</span></div>
+            <div class="control-row"><kbd class="wide">MOUSE</kbd><span>AIM &amp; FIRE</span></div>
+            <div class="control-row"><kbd class="wide">SPACE</kbd><span>DASH</span></div>
+            <div class="control-row"><kbd>E</kbd><kbd class="wide">RMB</kbd><span>OVERDRIVE</span></div>
+            <div class="control-row"><kbd>1-6</kbd><kbd>Q</kbd><span>WEAPONS</span></div>
+            <div class="control-row"><kbd>P</kbd><kbd>ESC</kbd><span>PAUSE</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ripperdoc Shop Overlay -->
+      <div class="shop-overlay hidden" id="shopScreen">
+        <div class="shop-panel">
+          <div class="shop-head">
+            <div>
+              <span class="eyebrow">SECTOR CLEARED</span>
+              <h2>RIPPERDOC <span>TERMINAL</span></h2>
+              <p>Install cyberware, unlock firepower, and tune weapon mods before the next breach.</p>
+            </div>
+            <div class="shop-cash">¢ <b id="shopCash">0</b></div>
+          </div>
+
+          <div class="shop-grid" id="shopGrid"></div>
+
+          <div class="weapon-mods-section">
+            <span class="hud-label">WEAPON BENCH · PER-WEAPON MODS</span>
+            <div class="weapon-mod-grid" id="weaponModGrid"></div>
+          </div>
+
+          <div class="shop-footer-bar">
+            <span class="shop-ready-status" id="shopReadyStatus">PRESS ENTER WHEN READY</span>
+            <button class="primary-btn continue-btn" id="continueBtn">
+              <span id="continueBtnLabel">START NEXT SECTOR</span><b>→</b>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Overlay -->
+      <div class="pause-overlay hidden" id="pauseScreen">
+        <div class="pause-card">
+          <span class="eyebrow">SIMULATION PAUSED</span>
+          <h2>NEURAL <span>STANDBY.</span></h2>
+          <p id="pauseNote">Take a breather. The Nightgrid waits.</p>
+          <button class="primary-btn" id="resumeBtn"><span>RESUME BREACH</span><b>→</b></button>
+          <button class="text-btn" id="restartBtn">RESTART RUN</button>
+          <button class="text-btn" id="pauseMenuBtn">RETURN TO MAIN MENU</button>
+        </div>
+      </div>
+
+      <!-- Game Over / Victory Overlay -->
+      <div class="gameover-overlay hidden" id="gameOverScreen">
+        <div class="pause-card over-card">
+          <span class="eyebrow" id="overEyebrow">FLATLINED</span>
+          <h2 id="overTitle">RUN <span>ENDED.</span></h2>
+          <p id="runSummary">You survived 0 sectors.</p>
+          <div class="telemetry-grid" id="telemetryGrid"></div>
+          <div class="over-lb-wrap">
+            <span class="hud-label">LEADERBOARD</span>
+            <div class="lb-list compact" id="overLeaderboard"></div>
+          </div>
+          <div class="over-actions">
+            <button class="primary-btn" id="againBtn"><span>BREACH AGAIN</span><b>↻</b></button>
+            <button class="secondary-btn" id="menuBtn"><span>MAIN MENU</span><b>⌂</b></button>
+          </div>
+        </div>
+      </div>
     </section>
-    <footer class="footer"><span>© 2026 BLOCKREACH // NIGHTGRID 2089</span><span class="footer-center">STAY CHROME. STAY ALIVE.</span><span>BUILD <b>0.9.0</b></span></footer>
+
+    <footer class="footer">
+      <span>© 2026 BLOCKREACH // NIGHTGRID</span>
+      <span class="footer-center">STAY SHARP. STAY CHROME.</span>
+      <span>BUILD <b>2.0.0</b></span>
+    </footer>
   </main>
-  <script type="module" src="/src/main.js"></script>
+
+  <script type="module" src="/client/src/main.ts"></script>
 </body>
 </html>

@@ -1,0 +1,260 @@
+import {
+  PROTOCOL_VERSION,
+  type ClientMessage,
+  type ServerMessage,
+} from '../../../shared/src/protocol.js';
+import type { LeaderboardEntry } from '../../../shared/src/types.js';
+
+export type ConnectionMode = 'connecting' | 'online' | 'offline';
+
+export interface TransportStatus {
+  mode: ConnectionMode;
+  pingMs: number;
+  playerId: string | null;
+  roomCode: string | null;
+}
+
+type MessageListener = (msg: ServerMessage) => void;
+type StatusListener = (status: TransportStatus) => void;
+
+const CONNECT_TIMEOUT_MS = 1200;
+const PING_INTERVAL_MS = 3000;
+
+export class HybridTransport {
+  private ws: WebSocket | null = null;
+  private mode: ConnectionMode = 'connecting';
+  private pingMs = 0;
+  private playerId: string | null = null;
+  private roomCode: string | null = null;
+  private pingTimer: number | null = null;
+  private connectTimer: number | null = null;
+  private messageListeners = new Set<MessageListener>();
+  private statusListeners = new Set<StatusListener>();
+
+  getStatus(): TransportStatus {
+    return {
+      mode: this.mode,
+      pingMs: this.pingMs,
+      playerId: this.playerId,
+      roomCode: this.roomCode,
+    };
+  }
+
+  isOnline(): boolean {
+    return this.mode === 'online' && this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  onMessage(cb: MessageListener): () => void {
+    this.messageListeners.add(cb);
+    return () => this.messageListeners.delete(cb);
+  }
+
+  onStatusChange(cb: StatusListener): () => void {
+    this.statusListeners.add(cb);
+    cb(this.getStatus());
+    return () => this.statusListeners.delete(cb);
+  }
+
+  setRoomCode(code: string | null): void {
+    this.roomCode = code;
+    this.emitStatus();
+  }
+
+  private resolveWsUrl(): string | null {
+    if (typeof window === 'undefined') return null;
+    if (window.location.protocol === 'file:') {
+      return null;
+    }
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${window.location.host}/ws`;
+  }
+
+  connect(callsign?: string): Promise<ConnectionMode> {
+    this.disconnect(false);
+    const url = this.resolveWsUrl();
+    if (!url) {
+      this.setMode('offline');
+      return Promise.resolve('offline');
+    }
+
+    this.setMode('connecting');
+
+    return new Promise<ConnectionMode>(resolve => {
+      let settled = false;
+      const finish = (result: ConnectionMode) => {
+        if (settled) return;
+        settled = true;
+        if (this.connectTimer !== null) {
+          window.clearTimeout(this.connectTimer);
+          this.connectTimer = null;
+        }
+        resolve(result);
+      };
+
+      this.connectTimer = window.setTimeout(() => {
+        if (!settled && this.mode !== 'online') {
+          this.cleanupSocket();
+          this.setMode('offline');
+          finish('offline');
+        }
+      }, CONNECT_TIMEOUT_MS);
+
+      try {
+        const ws = new WebSocket(url);
+        this.ws = ws;
+
+        ws.addEventListener('open', () => {
+          if (settled) {
+            ws.close();
+            return;
+          }
+          this.setMode('online');
+          this.send({
+            v: PROTOCOL_VERSION,
+            type: 'hello',
+            name: callsign || 'RUNNER',
+          });
+          this.startPingLoop();
+          finish('online');
+        });
+
+        ws.addEventListener('message', ev => {
+          if (typeof ev.data !== 'string') return;
+          try {
+            const parsed = JSON.parse(ev.data) as ServerMessage;
+            if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') {
+              return;
+            }
+            if (parsed.type === 'welcome') {
+              this.playerId = parsed.playerId;
+              this.emitStatus();
+            } else if (parsed.type === 'room_joined') {
+              this.playerId = parsed.playerId;
+              this.roomCode = parsed.code;
+              this.emitStatus();
+            } else if (parsed.type === 'pong') {
+              this.pingMs = Math.max(1, Math.round(performance.now() - parsed.ts));
+              this.emitStatus();
+              return;
+            }
+            for (const listener of this.messageListeners) {
+              listener(parsed);
+            }
+          } catch {
+            // Ignore malformed frames
+          }
+        });
+
+        ws.addEventListener('error', () => {
+          if (!settled) {
+            this.cleanupSocket();
+            this.setMode('offline');
+            finish('offline');
+          }
+        });
+
+        ws.addEventListener('close', () => {
+          this.stopPingLoop();
+          if (this.ws === ws) {
+            this.ws = null;
+          }
+          if (!settled) {
+            this.setMode('offline');
+            finish('offline');
+          } else if (this.mode === 'online') {
+            this.roomCode = null;
+            this.setMode('offline');
+          }
+        });
+      } catch {
+        this.cleanupSocket();
+        this.setMode('offline');
+        finish('offline');
+      }
+    });
+  }
+
+  send(msg: ClientMessage): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    try {
+      this.ws.send(JSON.stringify({ v: PROTOCOL_VERSION, ...msg }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async fetchLeaderboard(): Promise<LeaderboardEntry[]> {
+    if (typeof window === 'undefined' || window.location.protocol === 'file:') {
+      return [];
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS);
+    try {
+      const res = await fetch('/api/leaderboard', { signal: controller.signal });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { entries?: LeaderboardEntry[] } | LeaderboardEntry[];
+      if (Array.isArray(data)) return data;
+      if (data && Array.isArray(data.entries)) return data.entries;
+      return [];
+    } catch {
+      return [];
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  disconnect(notify = true): void {
+    this.stopPingLoop();
+    if (this.connectTimer !== null) {
+      window.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+    this.cleanupSocket();
+    this.roomCode = null;
+    if (notify) {
+      this.setMode('offline');
+    }
+  }
+
+  private cleanupSocket(): void {
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.ws = null;
+    }
+  }
+
+  private startPingLoop(): void {
+    this.stopPingLoop();
+    const sendPing = () => {
+      this.send({ v: PROTOCOL_VERSION, type: 'ping', ts: performance.now() });
+    };
+    sendPing();
+    this.pingTimer = window.setInterval(sendPing, PING_INTERVAL_MS);
+  }
+
+  private stopPingLoop(): void {
+    if (this.pingTimer !== null) {
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  private setMode(next: ConnectionMode): void {
+    this.mode = next;
+    this.emitStatus();
+  }
+
+  private emitStatus(): void {
+    const status = this.getStatus();
+    for (const cb of this.statusListeners) {
+      cb(status);
+    }
+  }
+}

@@ -1,9 +1,14 @@
 # Dependencies
 node_modules/
 package-lock.json
+
 # Build output
 dist/
+server-dist/
 .vite/
+
+# Runtime data
+data/
 
 # Logs
 *.log
@@ -16,4 +21,3 @@ pnpm-debug.log*
 .env.*
 .DS_Store
 Thumbs.db
-
