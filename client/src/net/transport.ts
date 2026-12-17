@@ -18,7 +18,15 @@ type MessageListener = (msg: ServerMessage) => void;
 type StatusListener = (status: TransportStatus) => void;
 
 const CONNECT_TIMEOUT_MS = 1200;
+const REMOTE_CONNECT_TIMEOUT_MS = 3000;
 const PING_INTERVAL_MS = 3000;
+
+function getConfiguredServerUrl(): string | null {
+  const raw = import.meta.env?.VITE_SERVER_URL;
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 export class HybridTransport {
   private ws: WebSocket | null = null;
@@ -62,11 +70,34 @@ export class HybridTransport {
 
   private resolveWsUrl(): string | null {
     if (typeof window === 'undefined') return null;
+    const configured = getConfiguredServerUrl();
+    if (configured) {
+      let wsBase = configured;
+      if (wsBase.startsWith('https://')) wsBase = `wss://${wsBase.slice(8)}`;
+      else if (wsBase.startsWith('http://')) wsBase = `ws://${wsBase.slice(7)}`;
+      else if (!wsBase.startsWith('ws://') && !wsBase.startsWith('wss://')) {
+        wsBase = `wss://${wsBase}`;
+      }
+      return wsBase.endsWith('/ws') ? wsBase : `${wsBase}/ws`;
+    }
     if (window.location.protocol === 'file:') {
       return null;
     }
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${proto}//${window.location.host}/ws`;
+  }
+
+  private resolveApiUrl(path: string): string {
+    const configured = getConfiguredServerUrl();
+    if (!configured) return path;
+    let httpBase = configured;
+    if (httpBase.startsWith('wss://')) httpBase = `https://${httpBase.slice(6)}`;
+    else if (httpBase.startsWith('ws://')) httpBase = `http://${httpBase.slice(5)}`;
+    else if (!httpBase.startsWith('http://') && !httpBase.startsWith('https://')) {
+      httpBase = `https://${httpBase}`;
+    }
+    httpBase = httpBase.replace(/\/ws$/, '');
+    return `${httpBase}${path}`;
   }
 
   connect(callsign?: string): Promise<ConnectionMode> {
@@ -91,13 +122,14 @@ export class HybridTransport {
         resolve(result);
       };
 
+      const timeoutMs = getConfiguredServerUrl() ? REMOTE_CONNECT_TIMEOUT_MS : CONNECT_TIMEOUT_MS;
       this.connectTimer = window.setTimeout(() => {
         if (!settled && this.mode !== 'online') {
           this.cleanupSocket();
           this.setMode('offline');
           finish('offline');
         }
-      }, CONNECT_TIMEOUT_MS);
+      }, timeoutMs);
 
       try {
         const ws = new WebSocket(url);
@@ -191,9 +223,10 @@ export class HybridTransport {
       return [];
     }
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS);
+    const timeoutMs = getConfiguredServerUrl() ? REMOTE_CONNECT_TIMEOUT_MS : CONNECT_TIMEOUT_MS;
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch('/api/leaderboard', { signal: controller.signal });
+      const res = await fetch(this.resolveApiUrl('/api/leaderboard'), { signal: controller.signal });
       if (!res.ok) return [];
       const data = (await res.json()) as { entries?: LeaderboardEntry[] } | LeaderboardEntry[];
       if (Array.isArray(data)) return data;
