@@ -22,7 +22,7 @@ import { ClientPredictor } from '../net/predictor.js';
 import { HybridTransport } from '../net/transport.js';
 import { HudManager } from '../ui/hud.js';
 import { ScreensManager } from '../ui/screens.js';
-import { AudioEngine } from './audio.js';
+import { AudioEngine, type BgmIntensity } from './audio.js';
 import { InputManager } from './input.js';
 import { CyberpunkRenderer } from './renderer.js';
 
@@ -507,8 +507,25 @@ export class GameController {
       }
     }
 
+    this.syncAdaptiveBgm(renderSnapshot);
     this.renderer.render(this.ctx, renderSnapshot, this.localPlayerId);
     requestAnimationFrame(t => this.loop(t));
+  }
+
+  private syncAdaptiveBgm(snapshot: WorldSnapshot | null): void {
+    let desired: BgmIntensity = 'menu';
+    if (this.inMatch && snapshot && snapshot.phase === 'playing') {
+      const localPlayer =
+        snapshot.players.find(p => p.id === this.localPlayerId) ?? snapshot.players[0];
+      if (localPlayer && localPlayer.overdrive > 0) {
+        desired = 'overdrive';
+      } else if (snapshot.enemies.some(e => e.type === 'boss' || e.type === 'apex')) {
+        desired = 'boss';
+      } else {
+        desired = 'combat';
+      }
+    }
+    this.audio.setBgmIntensity(desired);
   }
 
   private stepOfflineSim(dt: number): void {

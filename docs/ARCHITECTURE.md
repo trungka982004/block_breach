@@ -52,3 +52,13 @@ block_breach/
 ### 5. Offline Jam Fallback & Static Build
 - `npm run build:client` produces a self-contained static `dist/index.html` bundle.
 - On launch, `client/src/net/transport.ts` attempts to connect to `/ws` with a `1200ms` timeout. If no server is reachable, the client transparently runs `GameSimulation` locally at 60Hz with zero error popups.
+
+### 6. v2.2–v3.0 Studio Enhancements
+- **Client Prediction & Auto-Reconnect**: Local input prediction with `ackSeq` server reconciliation and automatic WebSocket reconnect/rejoin for smooth online responsiveness.
+- **3 Cyber-Rigs & Co-op Field Revive**: Playable `EDGERUNNER`, `VANGUARD`, and `NETRUNNER` rigs with distinct stat profiles, plus 2.5s proximity field-revive zones for downed Co-op squadmates.
+- **Public Room Browser**: `GET /api/rooms` exposes open Co-op lobbies for 1-click joining alongside 4-char private room codes.
+- **Sector 10 APEX CORE & Dynamic Hazards**: Multi-phase final boss with 8-way spiral plasma volleys and pillar-occluded sweeping laser beams, plus Sector 04+ `overdrive_pad` and cycling `laser_gate` hazards.
+- **Cyber-Lab Data Shards Meta-Progression**: Server-validated `MetaTalents` (`vitality`, `firepower`, `greed`, `surge`, clamped `0..5`) funded by persistent Data Shards earned each run.
+- **Pluggable Storage Adapter & Adaptive BGM**: `LeaderboardRepository` supports both atomic JSON (`data/leaderboard.json`) and built-in Node 22 `node:sqlite` (`STORAGE_DRIVER=sqlite`), paired with a procedural WebAudio synthwave BGM sequencer scaling across `menu`, `combat`, `boss`, and `overdrive` intensities.
+- **CI Pipeline**: `.github/workflows/ci.yml` runs `npm run typecheck`, `npm test`, and `npm run build` on Node 22 for every push and PR to `main`.
+

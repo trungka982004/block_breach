@@ -120,7 +120,10 @@ export function createAppServer(opts: CreateAppServerOptions = {}): AppServer {
     opts.silent ?? (process.env.NODE_ENV === 'test' && process.env.LOG_LEVEL === undefined),
   );
 
-  const leaderboardRepo = new LeaderboardRepository(config.DATA_DIR, logger);
+  const leaderboardRepo = new LeaderboardRepository(config.DATA_DIR, {
+    logger,
+    driver: config.storageDriver,
+  });
   const roomManager = new RoomManager(config, leaderboardRepo, logger);
 
   const httpServer = http.createServer((req, res) => {
@@ -218,6 +221,7 @@ export function createAppServer(opts: CreateAppServerOptions = {}): AppServer {
         }
         httpServer.close(() => resolve());
       });
+      leaderboardRepo.close();
     })();
     return stopping;
   };
