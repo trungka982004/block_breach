@@ -6,6 +6,8 @@ import {
   ENEMY_CONFIG,
   OVERDRIVE_CONFIG,
   PICKUP_CONFIG,
+  REVIVE_CONFIG,
+  RIGS,
   SECTORS,
   WEAPON_MAP,
 } from '../shared/src/constants.js';
@@ -375,5 +377,88 @@ describe('GameSimulation (Shared Deterministic Core)', () => {
 
     for (let i = 0; i < 45; i++) sim.step(1 / 60);
     assert.ok(dasher.x <= pillar.x - dasher.r + 1, 'Dasher lunge should stop cleanly at pillar');
+  });
+
+  it('initializes all 3 Cyber-Rigs (edgerunner, vanguard, netrunner) and preserves rig stats on restart', () => {
+    const sim = new GameSimulation({ mode: 'tournament', seed: 404 });
+    const pEdge = sim.addPlayer('p1', 'EDGE', 'edgerunner')!;
+    const pVan = sim.addPlayer('p2', 'TANK', 'vanguard')!;
+    const pNet = sim.addPlayer('p3', 'HACK', 'netrunner')!;
+    sim.start('tournament');
+
+    assert.equal(pEdge.rigId, 'edgerunner');
+    assert.equal(pEdge.maxHp, RIGS.edgerunner.maxHp);
+    assert.equal(pEdge.speedMul, RIGS.edgerunner.speedMul);
+    assert.equal(pEdge.staminaRegenMul, RIGS.edgerunner.staminaRegenMul);
+
+    assert.equal(pVan.rigId, 'vanguard');
+    assert.equal(pVan.maxHp, 135);
+    assert.equal(pVan.hp, 135);
+    assert.equal(pVan.blastMul, RIGS.vanguard.blastMul);
+    assert.equal(pVan.damageMul, RIGS.vanguard.damageMul);
+
+    assert.equal(pNet.rigId, 'netrunner');
+    assert.equal(pNet.maxHp, 90);
+    assert.equal(pNet.overdriveDuration, 7.0);
+    assert.equal(pNet.coreEnergyMul, RIGS.netrunner.coreEnergyMul);
+    assert.equal(pNet.rateMul, RIGS.netrunner.rateMul);
+
+    // Restart should preserve each player's rig bonuses
+    sim.restart('tournament');
+    assert.equal(pVan.rigId, 'vanguard');
+    assert.equal(pVan.maxHp, 135);
+    assert.equal(pNet.rigId, 'netrunner');
+    assert.equal(pNet.overdriveDuration, 7.0);
+  });
+
+  it('revives a downed Co-op teammate after 2.5s proximity and decays progress when out of range', () => {
+    const sim = new GameSimulation({ mode: 'tournament', seed: 505 });
+    const p1 = sim.addPlayer('p1', 'ALLY', 'edgerunner')!;
+    const p2 = sim.addPlayer('p2', 'DOWNED', 'vanguard')!;
+    sim.start('tournament');
+    sim.spawnLeft = 0;
+    sim.enemies = [
+      {
+        id: 1, type: 'infected', x: 920, y: 500, r: 12, hp: 99, maxHp: 99,
+        speed: 0, hit: 0, phase: 0, telegraph: 0, fireCd: 0, chargeCd: 0,
+        dashTime: 0, dashAngle: 0, enraged: false,
+      },
+    ];
+
+    p2.alive = false;
+    p2.hp = 0;
+    p2.reviveProgress = 0;
+    p2.x = 400;
+    p2.y = 300;
+    // Place p1 within REVIVE_CONFIG.radius (58px)
+    p1.x = 420;
+    p1.y = 300;
+
+    // Step 1.0s -> progress should be ~0.4
+    for (let i = 0; i < 60; i++) sim.step(1 / 60);
+    assert.ok(p2.reviveProgress > 0.35 && p2.reviveProgress < 0.45);
+    assert.equal(p2.alive, false);
+
+    // Move p1 out of range -> progress should decay
+    const progBeforeDecay = p2.reviveProgress;
+    p1.x = 600;
+    for (let i = 0; i < 15; i++) sim.step(1 / 60);
+    assert.ok(p2.reviveProgress < progBeforeDecay, 'Revive progress should decay when teammate leaves zone');
+
+    // Move p1 back in range and complete the 2.5s revive
+    p1.x = 415;
+    let sawReviveEvent = false;
+    for (let i = 0; i < 160; i++) {
+      const evs = sim.step(1 / 60);
+      if (evs.some(e => e.type === 'revive' && e.playerId === 'p2')) {
+        sawReviveEvent = true;
+        break;
+      }
+    }
+    assert.equal(sawReviveEvent, true, 'Completing proximity revive should emit revive event');
+    assert.equal(p2.alive, true);
+    assert.equal(p2.hp, Math.round(p2.maxHp * REVIVE_CONFIG.healRatio));
+    assert.ok(p2.invuln > 0);
+    assert.equal(p2.reviveProgress, 0);
   });
 });

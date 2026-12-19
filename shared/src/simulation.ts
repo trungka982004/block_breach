@@ -9,6 +9,8 @@ import {
   OVERDRIVE_CONFIG,
   PICKUP_CONFIG,
   PLAYER_COLORS,
+  REVIVE_CONFIG,
+  RIGS,
   SECTORS,
   SHOP_ITEMS,
   WEAPON_MAP,
@@ -34,6 +36,7 @@ import type {
   ObstacleRect,
   PickupState,
   PlayerState,
+  RigId,
   RoomPhase,
   RunStats,
   RunSummary,
@@ -160,7 +163,7 @@ export class GameSimulation {
     return pos;
   }
 
-  public addPlayer(id: string, name: string): PlayerState | null {
+  public addPlayer(id: string, name = '', rigId: RigId = 'edgerunner'): PlayerState | null {
     const existing = this.players.get(id);
     if (existing) return existing;
     if (this.players.size >= MAX_PLAYERS) return null;
@@ -168,10 +171,12 @@ export class GameSimulation {
     const index = this.players.size;
     const color = PLAYER_COLORS[index % PLAYER_COLORS.length];
     const pos = this.getSpawnPosition(index);
+    const rig = RIGS[rigId] ?? RIGS.edgerunner;
 
     const player: PlayerState = {
       id,
       name: name.trim() || `RUNNER ${index + 1}`,
+      rigId: rig.id,
       color,
       x: pos.x,
       y: pos.y,
@@ -179,26 +184,26 @@ export class GameSimulation {
       angle: 0,
       walk: 0,
       moving: false,
-      hp: 100,
-      maxHp: 100,
+      hp: rig.maxHp,
+      maxHp: rig.maxHp,
       stamina: 100,
       maxStamina: 100,
       energy: 0,
       maxEnergy: OVERDRIVE_CONFIG.maxEnergy,
       overdrive: 0,
-      overdriveDuration: OVERDRIVE_CONFIG.duration,
+      overdriveDuration: rig.overdriveDuration,
       cash: 0,
       xp: 0,
       xpNext: 60,
       level: 1,
-      damageMul: 1,
-      rateMul: 1,
-      speedMul: 1,
+      damageMul: rig.damageMul,
+      rateMul: rig.rateMul,
+      speedMul: rig.speedMul,
       critChance: 0,
-      blastMul: 1,
+      blastMul: rig.blastMul,
       coreMagnetMul: 1,
-      coreEnergyMul: 1,
-      staminaRegenMul: 1,
+      coreEnergyMul: rig.coreEnergyMul,
+      staminaRegenMul: rig.staminaRegenMul,
       weaponId: 'hands',
       unlockedWeapons: ['hands'],
       ammo: createDefaultAmmo(),
@@ -207,6 +212,7 @@ export class GameSimulation {
       invuln: 0,
       dashCd: 0,
       alive: true,
+      reviveProgress: 0,
       ready: false,
       kills: 0,
       lastAckSeq: 0,
@@ -269,31 +275,33 @@ export class GameSimulation {
     let idx = 0;
     for (const p of this.players.values()) {
       const pos = this.getSpawnPosition(idx++);
+      const rig = RIGS[p.rigId] ?? RIGS.edgerunner;
+      p.rigId = rig.id;
       p.x = pos.x;
       p.y = pos.y;
       p.angle = 0;
       p.walk = 0;
       p.moving = false;
-      p.hp = 100;
-      p.maxHp = 100;
+      p.hp = rig.maxHp;
+      p.maxHp = rig.maxHp;
       p.stamina = 100;
       p.maxStamina = 100;
       p.energy = 0;
       p.maxEnergy = OVERDRIVE_CONFIG.maxEnergy;
       p.overdrive = 0;
-      p.overdriveDuration = OVERDRIVE_CONFIG.duration;
+      p.overdriveDuration = rig.overdriveDuration;
       p.cash = 0;
       p.xp = 0;
       p.xpNext = 60;
       p.level = 1;
-      p.damageMul = 1;
-      p.rateMul = 1;
-      p.speedMul = 1;
+      p.damageMul = rig.damageMul;
+      p.rateMul = rig.rateMul;
+      p.speedMul = rig.speedMul;
       p.critChance = 0;
-      p.blastMul = 1;
+      p.blastMul = rig.blastMul;
       p.coreMagnetMul = 1;
-      p.coreEnergyMul = 1;
-      p.staminaRegenMul = 1;
+      p.coreEnergyMul = rig.coreEnergyMul;
+      p.staminaRegenMul = rig.staminaRegenMul;
       p.weaponId = 'hands';
       p.unlockedWeapons = ['hands'];
       p.ammo = createDefaultAmmo();
@@ -302,6 +310,7 @@ export class GameSimulation {
       p.invuln = 0;
       p.dashCd = 0;
       p.alive = true;
+      p.reviveProgress = 0;
       p.ready = false;
       p.kills = 0;
       this.fireCooldowns.set(p.id, 0);
@@ -500,6 +509,7 @@ export class GameSimulation {
     let pIdx = 0;
     for (const p of this.players.values()) {
       p.ready = false;
+      p.reviveProgress = 0;
       if (!p.alive) {
         p.alive = true;
         p.hp = Math.max(1, Math.ceil(p.maxHp * 0.5));
@@ -908,6 +918,7 @@ export class GameSimulation {
     if (p.hp <= 0) {
       p.hp = 0;
       p.alive = false;
+      p.reviveProgress = 0;
       p.overdrive = 0;
       this.emit({
         type: 'player_down',
@@ -1304,6 +1315,40 @@ export class GameSimulation {
     }
 
     if (this.phase !== 'playing') return [...this.events];
+
+    // 1b. Co-op Field Revive
+    if (this.players.size > 1) {
+      for (const downed of this.players.values()) {
+        if (downed.alive) continue;
+        let allyInRange = false;
+        for (const ally of this.players.values()) {
+          if (!ally.alive || ally.id === downed.id) continue;
+          if (Math.hypot(ally.x - downed.x, ally.y - downed.y) <= REVIVE_CONFIG.radius) {
+            allyInRange = true;
+            break;
+          }
+        }
+        if (allyInRange) {
+          downed.reviveProgress = Math.min(1, downed.reviveProgress + dt / REVIVE_CONFIG.duration);
+          if (downed.reviveProgress >= 1) {
+            downed.alive = true;
+            downed.hp = Math.round(downed.maxHp * REVIVE_CONFIG.healRatio);
+            downed.invuln = REVIVE_CONFIG.invuln;
+            downed.reviveProgress = 0;
+            this.emit({
+              type: 'revive',
+              x: downed.x,
+              y: downed.y,
+              playerId: downed.id,
+              color: '#00f5d4',
+              text: 'REVIVED!',
+            });
+          }
+        } else {
+          downed.reviveProgress = Math.max(0, downed.reviveProgress - dt * 0.6);
+        }
+      }
+    }
 
     // 2. Spawn enemies
     if (this.spawnLeft > 0) {

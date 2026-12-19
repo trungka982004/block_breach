@@ -131,6 +131,12 @@ export class AudioEngine {
     this.tone(360, 0.09, 'sine', 0.028, 180);
   }
 
+  playRevive(): void {
+    this.tone(440, 0.1, 'sine', 0.036, 587);
+    window.setTimeout(() => this.tone(587, 0.12, 'triangle', 0.036, 784), 75);
+    window.setTimeout(() => this.tone(784, 0.18, 'sine', 0.04, 1046), 150);
+  }
+
   playShopBuy(): void {
     this.tone(540, 0.09, 'sine', 0.032, 720);
   }
@@ -178,6 +184,9 @@ export class AudioEngine {
           break;
         case 'dash':
           this.playDash();
+          break;
+        case 'revive':
+          this.playRevive();
           break;
       }
     }

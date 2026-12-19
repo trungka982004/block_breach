@@ -101,19 +101,37 @@ describe('Authoritative Server & Co-op Room Integration', () => {
     assert.ok(c2.welcome.playerId);
     assert.notEqual(c1.welcome.playerId, c2.welcome.playerId);
 
-    // 3. Host creates Co-op room
+    // 3. Host creates Co-op room with vanguard rig
     const joined1Promise = waitForMessage<'room_joined'>(c1.ws, m => m.type === 'room_joined');
-    c1.ws.send(JSON.stringify({ type: 'create_room', mode: 'tournament', visibility: 'coop', name: 'ALPHA' }));
+    c1.ws.send(JSON.stringify({ type: 'create_room', mode: 'tournament', visibility: 'coop', name: 'ALPHA', rigId: 'vanguard' }));
     const joined1 = await joined1Promise;
     assert.match(joined1.code, /^[A-Z0-9]{4,6}$/);
     assert.equal(joined1.visibility, 'coop');
+    assert.equal(joined1.snapshot.players[0].rigId, 'vanguard');
+    assert.equal(joined1.snapshot.players[0].maxHp, 135);
 
-    // 4. Client 2 joins via 4-char Room Code
+    // 3b. Verify GET /api/rooms lists the open Co-op room
+    const roomsRes = await fetch(`${addr.url}/api/rooms`);
+    assert.equal(roomsRes.status, 200);
+    const roomsBody = (await roomsRes.json()) as {
+      rooms: { code: string; hostName: string; mode: string; players: number; maxPlayers: number; phase: string }[];
+    };
+    const listed = roomsBody.rooms.find(r => r.code === joined1.code);
+    assert.ok(listed, 'Open Co-op room should appear in GET /api/rooms');
+    assert.equal(listed.hostName, 'ALPHA');
+    assert.equal(listed.players, 1);
+    assert.equal(listed.maxPlayers, 4);
+
+    // 4. Client 2 joins via 4-char Room Code with netrunner rig
     const joined2Promise = waitForMessage<'room_joined'>(c2.ws, m => m.type === 'room_joined');
-    c2.ws.send(JSON.stringify({ type: 'join_room', code: joined1.code, name: 'BRAVO' }));
+    c2.ws.send(JSON.stringify({ type: 'join_room', code: joined1.code, name: 'BRAVO', rigId: 'netrunner' }));
     const joined2 = await joined2Promise;
     assert.equal(joined2.code, joined1.code);
     assert.equal(joined2.snapshot.players.length, 2);
+    const p2 = joined2.snapshot.players.find(p => p.id === c2.welcome.playerId);
+    assert.ok(p2);
+    assert.equal(p2.rigId, 'netrunner');
+    assert.equal(p2.maxHp, 90);
 
     // 5. Send input from client 1 and verify snapshot carries ackSeq >= 7 and both players
     c1.ws.send(JSON.stringify({

@@ -1214,3 +1214,165 @@ kbd {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* Cyber-Rig Selector & Public Co-op Rooms Browser */
+.rig-section {
+  margin-bottom: 12px;
+}
+
+.rig-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin-top: 5px;
+}
+
+.rig-card {
+  text-align: left;
+  background: rgba(12, 19, 34, 0.9);
+  border: 1px solid #243452;
+  color: #dce8f5;
+  padding: 7px 9px;
+  cursor: pointer;
+  transition: border-color 0.14s, box-shadow 0.14s, background 0.14s;
+}
+
+.rig-card:hover {
+  border-color: rgba(0, 245, 212, 0.55);
+}
+
+.rig-card.active {
+  border-color: var(--cyan);
+  background: rgba(0, 245, 212, 0.1);
+  box-shadow: 0 0 12px rgba(0, 245, 212, 0.22);
+}
+
+.rig-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.rig-head strong {
+  font: 700 10px 'Orbitron', 'Barlow Condensed', sans-serif;
+  letter-spacing: 0.06em;
+  color: #f0f6fc;
+}
+
+.rig-tag {
+  font: 700 7.5px 'DM Mono', monospace;
+  padding: 1px 5px;
+  border: 1px solid rgba(0, 245, 212, 0.45);
+  color: var(--cyan);
+  letter-spacing: 0.08em;
+}
+
+.rig-card[data-rig='vanguard'] .rig-tag {
+  border-color: rgba(255, 109, 56, 0.55);
+  color: var(--orange);
+}
+
+.rig-card[data-rig='netrunner'] .rig-tag {
+  border-color: rgba(255, 42, 133, 0.55);
+  color: var(--magenta);
+}
+
+.rig-desc {
+  display: block;
+  margin-top: 4px;
+  font-size: 8px;
+  line-height: 1.4;
+  color: #8ea3be;
+}
+
+.public-rooms-box {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #1e2c46;
+}
+
+.public-rooms-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.refresh-btn {
+  background: #10192b;
+  border: 1px solid #2b3e60;
+  color: #9cb2cc;
+  padding: 3px 7px;
+  font: 8px 'DM Mono', monospace;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.refresh-btn:hover:not(:disabled) {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.refresh-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.public-rooms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.room-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 7px;
+  background: rgba(16, 25, 43, 0.85);
+  border: 1px solid #223352;
+  font-size: 9px;
+}
+
+.room-code {
+  font: 700 10px 'Orbitron', monospace;
+  color: var(--cyan);
+  letter-spacing: 0.08em;
+}
+
+.room-meta {
+  color: #b5c6db;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-slots {
+  color: var(--gold);
+  font-size: 8.5px;
+}
+
+.room-join-btn {
+  background: linear-gradient(90deg, var(--cyan), #00c4ff);
+  color: #060911;
+  border: 0;
+  padding: 3px 8px;
+  font: 700 8.5px 'DM Mono', monospace;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.room-join-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (max-width: 700px) {
+  .rig-selector {
+    grid-template-columns: 1fr;
+  }
+}

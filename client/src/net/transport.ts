@@ -3,7 +3,7 @@ import {
   type ClientMessage,
   type ServerMessage,
 } from '../../../shared/src/protocol.js';
-import type { LeaderboardEntry } from '../../../shared/src/types.js';
+import type { LeaderboardEntry, PublicRoomInfo } from '../../../shared/src/types.js';
 
 export type ConnectionMode = 'connecting' | 'online' | 'offline';
 
@@ -255,6 +255,27 @@ export class HybridTransport {
       const data = (await res.json()) as { entries?: LeaderboardEntry[] } | LeaderboardEntry[];
       if (Array.isArray(data)) return data;
       if (data && Array.isArray(data.entries)) return data.entries;
+      return [];
+    } catch {
+      return [];
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  async fetchPublicRooms(): Promise<PublicRoomInfo[]> {
+    if (typeof window === 'undefined' || window.location.protocol === 'file:') {
+      return [];
+    }
+    const controller = new AbortController();
+    const timeoutMs = getConfiguredServerUrl() ? REMOTE_CONNECT_TIMEOUT_MS : CONNECT_TIMEOUT_MS;
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(this.resolveApiUrl('/api/rooms'), { signal: controller.signal });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { rooms?: PublicRoomInfo[] } | PublicRoomInfo[];
+      if (Array.isArray(data)) return data;
+      if (data && Array.isArray(data.rooms)) return data.rooms;
       return [];
     } catch {
       return [];

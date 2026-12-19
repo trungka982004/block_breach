@@ -11,6 +11,7 @@ export type WeaponUpgradeStat = 'damage' | 'rate' | 'mag';
 export type EnemyType = 'infected' | 'brute' | 'spitter' | 'dasher' | 'boss';
 export type PickupType = 'medkit' | 'ammo';
 export type FloorPattern = 'grid' | 'plates' | 'circuit' | 'hex' | 'hazard';
+export type RigId = 'edgerunner' | 'vanguard' | 'netrunner';
 
 export interface InputCommand {
   seq: number;
@@ -32,6 +33,7 @@ export interface WeaponUpgradeState {
 export interface PlayerState {
   id: string;
   name: string;
+  rigId: RigId;
   color: string;
   x: number;
   y: number;
@@ -67,6 +69,7 @@ export interface PlayerState {
   invuln: number;
   dashCd: number;
   alive: boolean;
+  reviveProgress: number;
   ready: boolean;
   kills: number;
   lastAckSeq: number;
@@ -190,6 +193,7 @@ export type SimEventType =
   | 'boss_enrage'
   | 'wave_clear'
   | 'player_down'
+  | 'revive'
   | 'dash';
 
 export interface SimEvent {
@@ -273,4 +277,14 @@ export interface LeaderboardEntry {
   durationSec: number;
   players: number;
   createdAt: string;
+}
+
+export interface PublicRoomInfo {
+  code: string;
+  hostName: string;
+  mode: GameMode;
+  wave: number;
+  players: number;
+  maxPlayers: number;
+  phase: RoomPhase;
 }

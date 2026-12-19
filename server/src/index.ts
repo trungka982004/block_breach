@@ -165,6 +165,11 @@ export function createAppServer(opts: CreateAppServerOptions = {}): AppServer {
       return;
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/rooms') {
+      sendJson(res, 200, { rooms: roomManager.listPublicRooms() });
+      return;
+    }
+
     if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
       if (tryServeStatic(url.pathname, config.SERVE_STATIC_DIR, res)) {
         return;

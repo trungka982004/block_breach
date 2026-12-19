@@ -3,6 +3,8 @@ import { PROTOCOL_VERSION, type ServerMessage } from '../../../shared/src/protoc
 import type {
   GameMode,
   InputCommand,
+  PublicRoomInfo,
+  RigId,
   RoomPhase,
   RoomVisibility,
   SimEvent,
@@ -15,6 +17,7 @@ import type { LeaderboardRepository } from '../storage/leaderboardRepo.js';
 export interface RoomClient {
   id: string;
   name: string;
+  rigId?: RigId;
   send(msg: ServerMessage): void;
 }
 
@@ -95,7 +98,34 @@ export class GameRoom {
     return this.clients.has(playerId);
   }
 
-  public addPlayer(client: RoomClient): { ok: true } | { ok: false; code: string; message: string } {
+  public getPublicInfo(): PublicRoomInfo | null {
+    if (
+      this.closed ||
+      this.visibility !== 'coop' ||
+      this.clients.size === 0 ||
+      this.clients.size >= this.maxPlayers ||
+      this.sim.phase === 'over' ||
+      this.sim.phase === 'victory'
+    ) {
+      return null;
+    }
+
+    const hostClient = this.clients.get(this.hostId) ?? this.clients.values().next().value;
+    return {
+      code: this.code,
+      hostName: hostClient?.name || 'RUNNER',
+      mode: this.mode,
+      wave: Math.max(1, this.sim.wave),
+      players: this.clients.size,
+      maxPlayers: this.maxPlayers,
+      phase: this.sim.phase,
+    };
+  }
+
+  public addPlayer(
+    client: RoomClient,
+    rigId?: RigId,
+  ): { ok: true } | { ok: false; code: string; message: string } {
     if (this.closed) {
       return { ok: false, code: 'ROOM_CLOSED', message: 'Room is closed' };
     }
@@ -103,7 +133,8 @@ export class GameRoom {
       return { ok: false, code: 'ROOM_FULL', message: 'Room is full' };
     }
 
-    const player = this.sim.addPlayer(client.id, client.name);
+    const resolvedRig: RigId = rigId ?? client.rigId ?? 'edgerunner';
+    const player = this.sim.addPlayer(client.id, client.name, resolvedRig);
     if (!player) {
       return { ok: false, code: 'ROOM_FULL', message: 'Room is full' };
     }

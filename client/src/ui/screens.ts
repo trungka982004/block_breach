@@ -9,6 +9,8 @@ import type {
   GameMode,
   LeaderboardEntry,
   PlayerState,
+  PublicRoomInfo,
+  RigId,
   RunSummary,
   WeaponId,
   WeaponUpgradeStat,
@@ -21,9 +23,10 @@ function $<T extends HTMLElement>(selector: string): T | null {
 }
 
 export interface ScreenCallbacks {
-  onStartSolo: (mode: GameMode, callsign: string) => void;
-  onCreateCoop: (mode: GameMode, callsign: string) => void;
-  onJoinCoop: (code: string, callsign: string) => void;
+  onStartSolo: (mode: GameMode, callsign: string, rigId: RigId) => void;
+  onCreateCoop: (mode: GameMode, callsign: string, rigId: RigId) => void;
+  onJoinCoop: (code: string, callsign: string, rigId: RigId) => void;
+  onRefreshRooms: () => void;
   onBuyShopItem: (itemId: string) => void;
   onUpgradeWeapon: (weaponId: WeaponId, stat: WeaponUpgradeStat) => void;
   onNextWave: () => void;
@@ -33,6 +36,8 @@ export interface ScreenCallbacks {
 }
 
 const CALLSIGN_STORAGE_KEY = 'blockreach-callsign';
+const RIG_STORAGE_KEY = 'blockreach-rig';
+const VALID_RIGS = new Set<RigId>(['edgerunner', 'vanguard', 'netrunner']);
 
 export class ScreensManager {
   private readonly startScreen = $('#startScreen');
@@ -41,13 +46,19 @@ export class ScreensManager {
   private readonly gameOverScreen = $('#gameOverScreen');
 
   private readonly callsignInput = $<HTMLInputElement>('#callsignInput');
+  private readonly rigSelector = $('#rigSelector');
   private readonly coopModeSelect = $<HTMLSelectElement>('#coopModeSelect');
   private readonly roomCodeInput = $<HTMLInputElement>('#roomCodeInput');
   private readonly coopStatusHint = $('#coopStatusHint');
   private readonly createCoopBtn = $<HTMLButtonElement>('#createCoopBtn');
   private readonly joinCoopBtn = $<HTMLButtonElement>('#joinCoopBtn');
+  private readonly refreshRoomsBtn = $<HTMLButtonElement>('#refreshRoomsBtn');
+  private readonly publicRoomsList = $('#publicRoomsList');
   private readonly startLeaderboard = $('#startLeaderboard');
   private readonly lbSourceTag = $('#lbSourceTag');
+  private selectedRig: RigId = 'edgerunner';
+  private lastOnline = false;
+  private cachedRooms: PublicRoomInfo[] = [];
 
   private readonly shopCash = $('#shopCash');
   private readonly shopGrid = $('#shopGrid');
@@ -69,6 +80,11 @@ export class ScreensManager {
     if (saved && this.callsignInput) {
       this.callsignInput.value = saved;
     }
+    const savedRig = localStorage.getItem(RIG_STORAGE_KEY) as RigId | null;
+    if (savedRig && VALID_RIGS.has(savedRig)) {
+      this.selectedRig = savedRig;
+    }
+    this.syncRigButtons();
     this.bindEvents();
   }
 
@@ -78,24 +94,51 @@ export class ScreensManager {
     return val;
   }
 
+  getRigId(): RigId {
+    return this.selectedRig;
+  }
+
+  private setRigId(rigId: RigId): void {
+    if (!VALID_RIGS.has(rigId)) return;
+    this.selectedRig = rigId;
+    localStorage.setItem(RIG_STORAGE_KEY, rigId);
+    this.syncRigButtons();
+  }
+
+  private syncRigButtons(): void {
+    if (!this.rigSelector) return;
+    for (const btn of Array.from(this.rigSelector.querySelectorAll<HTMLElement>('[data-rig]'))) {
+      btn.classList.toggle('active', btn.dataset.rig === this.selectedRig);
+    }
+  }
+
   private bindEvents(): void {
+    this.rigSelector?.addEventListener('click', e => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest<HTMLElement>('[data-rig]');
+      const rig = btn?.dataset.rig as RigId | undefined;
+      if (rig && VALID_RIGS.has(rig)) {
+        this.setRigId(rig);
+      }
+    });
+
     $('#startSoloBtn')?.addEventListener('click', () => {
-      this.callbacks.onStartSolo('tournament', this.getCallsign());
+      this.callbacks.onStartSolo('tournament', this.getCallsign(), this.getRigId());
     });
 
     $('#startEndlessBtn')?.addEventListener('click', () => {
-      this.callbacks.onStartSolo('endless', this.getCallsign());
+      this.callbacks.onStartSolo('endless', this.getCallsign(), this.getRigId());
     });
 
     this.createCoopBtn?.addEventListener('click', () => {
       const mode = (this.coopModeSelect?.value as GameMode) || 'tournament';
-      this.callbacks.onCreateCoop(mode, this.getCallsign());
+      this.callbacks.onCreateCoop(mode, this.getCallsign(), this.getRigId());
     });
 
     this.joinCoopBtn?.addEventListener('click', () => {
       const code = (this.roomCodeInput?.value || '').trim().toUpperCase();
       if (code.length >= 4) {
-        this.callbacks.onJoinCoop(code, this.getCallsign());
+        this.callbacks.onJoinCoop(code, this.getCallsign(), this.getRigId());
       }
     });
 
@@ -103,8 +146,22 @@ export class ScreensManager {
       if (e.key === 'Enter') {
         const code = (this.roomCodeInput?.value || '').trim().toUpperCase();
         if (code.length >= 4) {
-          this.callbacks.onJoinCoop(code, this.getCallsign());
+          this.callbacks.onJoinCoop(code, this.getCallsign(), this.getRigId());
         }
+      }
+    });
+
+    this.refreshRoomsBtn?.addEventListener('click', () => {
+      this.callbacks.onRefreshRooms();
+    });
+
+    this.publicRoomsList?.addEventListener('click', e => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest<HTMLButtonElement>('button[data-join-room]');
+      if (!btn || btn.disabled) return;
+      const code = btn.dataset.joinRoom;
+      if (code) {
+        this.callbacks.onJoinCoop(code, this.getCallsign(), this.getRigId());
       }
     });
 
@@ -139,9 +196,11 @@ export class ScreensManager {
 
   updateCoopAvailability(status: TransportStatus): void {
     const online = status.mode === 'online';
+    this.lastOnline = online;
     if (this.createCoopBtn) this.createCoopBtn.disabled = !online;
     if (this.joinCoopBtn) this.joinCoopBtn.disabled = !online;
     if (this.roomCodeInput) this.roomCodeInput.disabled = !online;
+    if (this.refreshRoomsBtn) this.refreshRoomsBtn.disabled = !online;
     if (this.coopStatusHint) {
       this.coopStatusHint.textContent = online
         ? 'SERVER LINK ACTIVE'
@@ -150,6 +209,32 @@ export class ScreensManager {
     if (this.lbSourceTag) {
       this.lbSourceTag.textContent = online ? 'SERVER' : 'LOCAL';
     }
+    this.renderPublicRooms(online ? this.cachedRooms : [], online);
+  }
+
+  renderPublicRooms(rooms: PublicRoomInfo[], online = this.lastOnline): void {
+    this.cachedRooms = rooms;
+    if (!this.publicRoomsList) return;
+    if (!online) {
+      this.publicRoomsList.innerHTML = '<div class="lb-empty">SERVER OFFLINE — CO-OP UNAVAILABLE</div>';
+      return;
+    }
+    if (rooms.length === 0) {
+      this.publicRoomsList.innerHTML = '<div class="lb-empty">NO OPEN CO-OP ROOMS · CREATE ONE</div>';
+      return;
+    }
+    this.publicRoomsList.innerHTML = rooms
+      .map(
+        r => `
+          <div class="room-row">
+            <span class="room-code">${escapeHtml(r.code)}</span>
+            <span class="room-meta">${escapeHtml(r.hostName)} · ${r.mode === 'tournament' ? `S${r.wave}` : `W${r.wave}`}</span>
+            <span class="room-slots">${r.players}/${r.maxPlayers}</span>
+            <button type="button" class="room-join-btn" data-join-room="${escapeHtml(r.code)}" ${!online ? 'disabled' : ''}>JOIN</button>
+          </div>
+        `
+      )
+      .join('');
   }
 
   showStart(): void {

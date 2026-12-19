@@ -2,6 +2,7 @@ import type {
   GameMode,
   InputCommand,
   LeaderboardEntry,
+  RigId,
   RoomVisibility,
   RunSummary,
   SimEvent,
@@ -17,11 +18,12 @@ const VALID_MODES = new Set<GameMode>(['tournament', 'endless']);
 const VALID_VISIBILITIES = new Set<RoomVisibility>(['solo', 'coop']);
 const VALID_WEAPONS = new Set<WeaponId>(['hands', 'sidearm', 'shotgun', 'rifle', 'railgun', 'launcher']);
 const VALID_UPGRADE_STATS = new Set<WeaponUpgradeStat>(['damage', 'rate', 'mag']);
+const VALID_RIGS = new Set<RigId>(['edgerunner', 'vanguard', 'netrunner']);
 
 export type ClientMessage =
   | { v?: number; type: 'hello'; name: string }
-  | { v?: number; type: 'create_room'; mode: GameMode; visibility: RoomVisibility; name?: string }
-  | { v?: number; type: 'join_room'; code: string; name?: string }
+  | { v?: number; type: 'create_room'; mode: GameMode; visibility: RoomVisibility; name?: string; rigId?: RigId }
+  | { v?: number; type: 'join_room'; code: string; name?: string; rigId?: RigId }
   | { v?: number; type: 'input'; cmd: InputCommand }
   | { v?: number; type: 'shop_buy'; itemId: string }
   | { v?: number; type: 'upgrade_weapon'; weaponId: WeaponId; stat: WeaponUpgradeStat }
@@ -81,6 +83,13 @@ export function sanitizeRoomCode(raw: unknown): string | null {
   return cleaned;
 }
 
+export function sanitizeRigId(raw: unknown): RigId {
+  if (typeof raw === 'string' && VALID_RIGS.has(raw as RigId)) {
+    return raw as RigId;
+  }
+  return 'edgerunner';
+}
+
 export function parseClientMessage(raw: string): ParseResult {
   if (typeof raw !== 'string' || raw.length === 0) {
     return { ok: false, error: 'Empty payload' };
@@ -135,6 +144,7 @@ export function parseClientMessage(raw: string): ParseResult {
           mode,
           visibility,
           name: obj.name !== undefined ? sanitizeCallsign(obj.name) : undefined,
+          rigId: sanitizeRigId(obj.rigId),
         },
       };
     }
@@ -151,6 +161,7 @@ export function parseClientMessage(raw: string): ParseResult {
           type: 'join_room',
           code,
           name: obj.name !== undefined ? sanitizeCallsign(obj.name) : undefined,
+          rigId: sanitizeRigId(obj.rigId),
         },
       };
     }

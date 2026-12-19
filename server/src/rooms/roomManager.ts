@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
-import type { GameMode, RoomVisibility } from '../../../shared/src/types.js';
+import type {
+  GameMode,
+  PublicRoomInfo,
+  RigId,
+  RoomVisibility,
+} from '../../../shared/src/types.js';
 import type { ServerConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import type { LeaderboardRepository } from '../storage/leaderboardRepo.js';
@@ -40,6 +45,7 @@ export class RoomManager {
     mode: GameMode,
     visibility: RoomVisibility,
     hostClient: RoomClient,
+    rigId?: RigId,
   ): RoomActionResult {
     this.leaveRoom(hostClient.id);
 
@@ -63,7 +69,7 @@ export class RoomManager {
       logger: this.log,
     });
 
-    const added = room.addPlayer(hostClient);
+    const added = room.addPlayer(hostClient, rigId ?? hostClient.rigId);
     if (!added.ok) {
       room.destroy();
       return added;
@@ -81,7 +87,7 @@ export class RoomManager {
     return { ok: true, room };
   }
 
-  public joinRoom(rawCode: string, client: RoomClient): RoomActionResult {
+  public joinRoom(rawCode: string, client: RoomClient, rigId?: RigId): RoomActionResult {
     const code = rawCode.trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room || room.isClosed()) {
@@ -93,7 +99,7 @@ export class RoomManager {
       this.leaveRoom(client.id);
     }
 
-    const added = room.addPlayer(client);
+    const added = room.addPlayer(client, rigId ?? client.rigId);
     if (!added.ok) {
       return added;
     }
@@ -138,6 +144,22 @@ export class RoomManager {
 
   public getRoomByCode(code: string): GameRoom | undefined {
     return this.rooms.get(code.trim().toUpperCase());
+  }
+
+  public listPublicRooms(): PublicRoomInfo[] {
+    const result: PublicRoomInfo[] = [];
+    for (const room of this.rooms.values()) {
+      const info = room.getPublicInfo();
+      if (info) {
+        result.push(info);
+      }
+    }
+    result.sort((a, b) => {
+      if (b.players !== a.players) return b.players - a.players;
+      if (a.wave !== b.wave) return a.wave - b.wave;
+      return a.code.localeCompare(b.code);
+    });
+    return result;
   }
 
   public evictIdleRooms(nowMs = Date.now()): number {

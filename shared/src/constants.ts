@@ -1,4 +1,4 @@
-import type { MapLayoutDef, WeaponId } from './types.js';
+import type { MapLayoutDef, RigId, WeaponId } from './types.js';
 
 export const SIM_TICK_RATE = 60;
 export const NET_SNAPSHOT_RATE = 20;
@@ -306,4 +306,71 @@ export const COMBO_CONFIG = {
   window: 2.8,
   maxMul: 2.5,
   step: 0.15,
+} as const;
+
+export interface RigDef {
+  id: RigId;
+  name: string;
+  tag: string;
+  desc: string;
+  maxHp: number;
+  speedMul: number;
+  damageMul: number;
+  rateMul: number;
+  blastMul: number;
+  coreEnergyMul: number;
+  staminaRegenMul: number;
+  overdriveDuration: number;
+}
+
+export const RIGS: Record<RigId, RigDef> = {
+  edgerunner: {
+    id: 'edgerunner',
+    name: 'EDGERUNNER',
+    tag: 'AGILE',
+    desc: '+6% Speed · +25% Stamina Regen',
+    maxHp: 100,
+    speedMul: 1.06,
+    damageMul: 1,
+    rateMul: 1,
+    blastMul: 1,
+    coreEnergyMul: 1,
+    staminaRegenMul: 1.25,
+    overdriveDuration: 5.5,
+  },
+  vanguard: {
+    id: 'vanguard',
+    name: 'VANGUARD',
+    tag: 'HEAVY',
+    desc: '135 Max HP · +25% Blast · +8% DMG',
+    maxHp: 135,
+    speedMul: 0.96,
+    damageMul: 1.08,
+    rateMul: 1,
+    blastMul: 1.25,
+    coreEnergyMul: 1,
+    staminaRegenMul: 1,
+    overdriveDuration: 5.5,
+  },
+  netrunner: {
+    id: 'netrunner',
+    name: 'NETRUNNER',
+    tag: 'TECH',
+    desc: '+35% Core Energy · 7.0s Overdrive · +8% Rate',
+    maxHp: 90,
+    speedMul: 1,
+    damageMul: 1,
+    rateMul: 0.92,
+    blastMul: 1,
+    coreEnergyMul: 1.35,
+    staminaRegenMul: 1,
+    overdriveDuration: 7.0,
+  },
+};
+
+export const REVIVE_CONFIG = {
+  radius: 58,
+  duration: 2.5,
+  healRatio: 0.45,
+  invuln: 1.5,
 } as const;

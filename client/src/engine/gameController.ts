@@ -9,6 +9,7 @@ import { GameSimulation } from '../../../shared/src/simulation.js';
 import type {
   GameMode,
   LeaderboardEntry,
+  RigId,
   RoomPhase,
   RoomVisibility,
   RunSummary,
@@ -44,6 +45,7 @@ export class GameController {
   private localPlayerId: string | null = null;
   private activeMode: GameMode = 'tournament';
   private activeVisibility: RoomVisibility = 'solo';
+  private activeRigId: RigId = 'edgerunner';
   private inMatch = false;
   private lastPhase: RoomPhase = 'lobby';
   private simAccum = 0;
@@ -61,9 +63,10 @@ export class GameController {
     this.renderer = new CyberpunkRenderer(canvas);
 
     this.screens = new ScreensManager({
-      onStartSolo: (mode, callsign) => this.startSolo(mode, callsign),
-      onCreateCoop: (mode, callsign) => this.createCoop(mode, callsign),
-      onJoinCoop: (code, callsign) => this.joinCoop(code, callsign),
+      onStartSolo: (mode, callsign, rigId) => this.startSolo(mode, callsign, rigId),
+      onCreateCoop: (mode, callsign, rigId) => this.createCoop(mode, callsign, rigId),
+      onJoinCoop: (code, callsign, rigId) => this.joinCoop(code, callsign, rigId),
+      onRefreshRooms: () => void this.refreshPublicRooms(),
       onBuyShopItem: itemId => this.buyShopItem(itemId),
       onUpgradeWeapon: (weaponId, stat) => this.upgradeWeapon(weaponId, stat),
       onNextWave: () => this.nextWave(),
@@ -113,7 +116,10 @@ export class GameController {
 
     void this.transport.connect(this.screens.getCallsign()).then(async mode => {
       if (mode === 'online') {
-        const entries = await this.transport.fetchLeaderboard();
+        const [entries] = await Promise.all([
+          this.transport.fetchLeaderboard(),
+          this.refreshPublicRooms(),
+        ]);
         if (entries.length > 0) {
           this.leaderboard = entries;
           this.screens.renderStartLeaderboard(entries);
@@ -133,10 +139,11 @@ export class GameController {
     );
   }
 
-  private startSolo(mode: GameMode, callsign: string): void {
+  private startSolo(mode: GameMode, callsign: string, rigId: RigId): void {
     this.audio.resume();
     this.activeMode = mode;
     this.activeVisibility = 'solo';
+    this.activeRigId = rigId;
     this.renderer.clearVfx();
     this.interpolator.reset();
     this.predictor.reset();
@@ -150,6 +157,7 @@ export class GameController {
         mode,
         visibility: 'solo',
         name: callsign,
+        rigId,
       });
       return;
     }
@@ -157,7 +165,7 @@ export class GameController {
     // Offline local fallback (zero error popups)
     this.localSim = new GameSimulation({ mode });
     this.localPlayerId = 'local-1';
-    this.localSim.addPlayer(this.localPlayerId, callsign);
+    this.localSim.addPlayer(this.localPlayerId, callsign, rigId);
     this.localSim.start(mode);
     this.inMatch = true;
     this.latestSnapshot = this.localSim.getSnapshot();
@@ -169,7 +177,7 @@ export class GameController {
     );
   }
 
-  private createCoop(mode: GameMode, callsign: string): void {
+  private createCoop(mode: GameMode, callsign: string, rigId: RigId): void {
     if (!this.transport.isOnline()) {
       this.hud.toast('SERVER OFFLINE — USE SOLO MODE');
       return;
@@ -177,6 +185,7 @@ export class GameController {
     this.audio.resume();
     this.activeMode = mode;
     this.activeVisibility = 'coop';
+    this.activeRigId = rigId;
     this.localSim = null;
     this.renderer.clearVfx();
     this.interpolator.reset();
@@ -188,16 +197,18 @@ export class GameController {
       mode,
       visibility: 'coop',
       name: callsign,
+      rigId,
     });
   }
 
-  private joinCoop(code: string, callsign: string): void {
+  private joinCoop(code: string, callsign: string, rigId: RigId): void {
     if (!this.transport.isOnline()) {
       this.hud.toast('SERVER OFFLINE — USE SOLO MODE');
       return;
     }
     this.audio.resume();
     this.activeVisibility = 'coop';
+    this.activeRigId = rigId;
     this.localSim = null;
     this.renderer.clearVfx();
     this.interpolator.reset();
@@ -208,7 +219,17 @@ export class GameController {
       type: 'join_room',
       code,
       name: callsign,
+      rigId,
     });
+  }
+
+  private async refreshPublicRooms(): Promise<void> {
+    if (!this.transport.isOnline()) {
+      this.screens.renderPublicRooms([], false);
+      return;
+    }
+    const rooms = await this.transport.fetchPublicRooms();
+    this.screens.renderPublicRooms(rooms, true);
   }
 
   private buyShopItem(itemId: string): void {
@@ -294,7 +315,7 @@ export class GameController {
       this.hud.setVisible(true);
       this.transport.send({ type: 'restart' });
     } else {
-      this.startSolo(this.activeMode, this.screens.getCallsign());
+      this.startSolo(this.activeMode, this.screens.getCallsign(), this.activeRigId);
     }
   }
 
@@ -302,7 +323,10 @@ export class GameController {
     const mode = await this.transport.reconnectNow(this.screens.getCallsign());
     if (mode === 'online') {
       this.hud.toast('SERVER LINK RESTORED');
-      const entries = await this.transport.fetchLeaderboard();
+      const [entries] = await Promise.all([
+        this.transport.fetchLeaderboard(),
+        this.refreshPublicRooms(),
+      ]);
       if (entries.length > 0) {
         this.leaderboard = entries;
         this.screens.renderStartLeaderboard(entries);
@@ -325,6 +349,7 @@ export class GameController {
     this.screens.showStart();
     this.transport.setRoomCode(null);
     if (this.transport.isOnline()) {
+      void this.refreshPublicRooms();
       void this.transport.fetchLeaderboard().then(entries => {
         if (entries.length > 0) {
           this.leaderboard = entries;

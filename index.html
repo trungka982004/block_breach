@@ -139,6 +139,24 @@
             <input id="callsignInput" type="text" maxlength="16" placeholder="RUNNER" autocomplete="off" />
           </div>
 
+          <div class="rig-section">
+            <span class="hud-label">SELECT CYBER-RIG</span>
+            <div class="rig-selector" id="rigSelector">
+              <button type="button" class="rig-card active" data-rig="edgerunner">
+                <div class="rig-head"><strong>EDGERUNNER</strong><span class="rig-tag">AGILE</span></div>
+                <small class="rig-desc">+6% Speed · +25% Stamina Regen</small>
+              </button>
+              <button type="button" class="rig-card" data-rig="vanguard">
+                <div class="rig-head"><strong>VANGUARD</strong><span class="rig-tag">HEAVY</span></div>
+                <small class="rig-desc">135 Max HP · +25% Blast · +8% DMG</small>
+              </button>
+              <button type="button" class="rig-card" data-rig="netrunner">
+                <div class="rig-head"><strong>NETRUNNER</strong><span class="rig-tag">TECH</span></div>
+                <small class="rig-desc">+35% Core Energy · 7.0s Overdrive · +8% Rate</small>
+              </button>
+            </div>
+          </div>
+
           <div class="start-actions">
             <button class="primary-btn" id="startSoloBtn">
               <span>SOLO BREACH · SECTORS 1–10</span><b>↗</b>
@@ -162,6 +180,15 @@
               <div class="join-group">
                 <input id="roomCodeInput" type="text" maxlength="6" placeholder="CODE" autocomplete="off" aria-label="Room code" />
                 <button class="primary-btn compact" id="joinCoopBtn"><span>JOIN</span><b>→</b></button>
+              </div>
+            </div>
+            <div class="public-rooms-box">
+              <div class="public-rooms-head">
+                <span class="hud-label">OPEN CO-OP ROOMS</span>
+                <button type="button" class="refresh-btn" id="refreshRoomsBtn">↻ REFRESH</button>
+              </div>
+              <div class="public-rooms-list" id="publicRoomsList">
+                <div class="lb-empty">NO OPEN CO-OP ROOMS</div>
               </div>
             </div>
           </div>

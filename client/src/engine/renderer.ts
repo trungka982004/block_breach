@@ -1,4 +1,4 @@
-import { ARENA_HEIGHT, ARENA_WIDTH } from '../../../shared/src/constants.js';
+import { ARENA_HEIGHT, ARENA_WIDTH, REVIVE_CONFIG } from '../../../shared/src/constants.js';
 import type {
   BarrelState,
   BulletState,
@@ -210,6 +210,11 @@ export class CyberpunkRenderer {
         }
         case 'wave_clear':
           this.addPopup(this.arenaW * 0.5, this.arenaH * 0.42, ev.text || 'SECTOR CLEARED', '#00f5d4', 20);
+          break;
+        case 'revive':
+          this.spawnParticles(ev.x, ev.y, '#00f5d4', 18, 175);
+          this.spawnParticles(ev.x, ev.y, '#b4ff5c', 10, 130);
+          this.addPopup(ev.x, ev.y - 22, ev.text || 'REVIVED!', '#00f5d4', 16);
           break;
       }
     }
@@ -738,20 +743,59 @@ export class CyberpunkRenderer {
     ctx.translate(p.x, p.y);
 
     if (!p.alive) {
-      // Downed runner marker
-      ctx.globalAlpha = 0.55;
-      ctx.strokeStyle = '#ff2a85';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
+      // Pulsing Co-op Revive Zone & progress arc
+      const pulse = 0.55 + 0.45 * Math.sin(time * 6);
+      const revR = REVIVE_CONFIG.radius;
+      const progress = Math.max(0, Math.min(1, p.reviveProgress || 0));
+
+      ctx.save();
+      ctx.fillStyle = progress > 0
+        ? `rgba(0, 245, 212, ${0.12 + 0.08 * pulse})`
+        : `rgba(255, 42, 133, ${0.06 + 0.05 * pulse})`;
       ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.arc(0, 0, revR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = progress > 0
+        ? `rgba(0, 245, 212, ${0.55 + 0.35 * pulse})`
+        : `rgba(255, 42, 133, ${0.45 + 0.35 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, revR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
+      // Inner downed marker
+      ctx.strokeStyle = '#ff2a85';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Circular revive progress arc
+      if (progress > 0) {
+        ctx.shadowColor = '#00f5d4';
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = '#00f5d4';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
       ctx.font = "700 10px 'Orbitron', 'DM Mono', monospace";
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#ff2a85';
-      ctx.fillText(`${p.name} · DOWN`, 0, -20);
+      ctx.fillStyle = progress > 0 ? '#00f5d4' : '#ff2a85';
+      ctx.fillText(
+        progress > 0
+          ? `REVIVING ${p.name} · ${Math.round(progress * 100)}%`
+          : `${p.name} · DOWNED — STAND NEAR TO REVIVE`,
+        0,
+        -revR - 8
+      );
+      ctx.restore();
       ctx.restore();
       return;
     }
