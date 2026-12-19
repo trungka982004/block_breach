@@ -40,9 +40,14 @@ export class HudManager {
   private readonly toastEl = $('#toast');
   private readonly connPill = $('#connPill');
   private readonly connText = $('#connText');
+  private readonly retryConnBtn = $<HTMLButtonElement>('#retryConnBtn');
   private readonly topMetaText = $('#topMetaText');
 
   private toastTimer = 0;
+
+  onRetryConnection(cb: () => void): void {
+    this.retryConnBtn?.addEventListener('click', cb);
+  }
 
   bindWeaponClick(onSelect: (id: WeaponId) => void, onCycle: () => void): void {
     this.weaponCard?.addEventListener('click', e => {
@@ -68,18 +73,25 @@ export class HudManager {
 
   updateConnection(status: TransportStatus): void {
     if (!this.connPill || !this.connText) return;
-    this.connPill.classList.remove('online', 'offline');
+    this.connPill.classList.remove('online', 'offline', 'waking');
     if (status.mode === 'online') {
       this.connPill.classList.add('online');
       const parts = ['ONLINE'];
       if (status.pingMs > 0) parts.push(`${status.pingMs}ms`);
       if (status.roomCode) parts.push(`ROOM ${status.roomCode}`);
       this.connText.textContent = parts.join(' · ');
+      this.retryConnBtn?.classList.add('hidden');
+    } else if (status.reconnecting) {
+      this.connPill.classList.add('waking');
+      this.connText.textContent = `WAKING SERVER (${status.reconnectAttempt})...`;
+      this.retryConnBtn?.classList.add('hidden');
     } else if (status.mode === 'connecting') {
       this.connText.textContent = 'LINKING...';
+      this.retryConnBtn?.classList.add('hidden');
     } else {
       this.connPill.classList.add('offline');
       this.connText.textContent = 'OFFLINE LOCAL';
+      this.retryConnBtn?.classList.remove('hidden');
     }
   }
 

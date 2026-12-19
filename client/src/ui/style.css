@@ -115,6 +115,27 @@ body {
   color: var(--gold);
 }
 
+.conn-pill.waking {
+  border-color: rgba(0, 245, 212, 0.45);
+  color: var(--cyan);
+}
+
+.retry-conn-btn {
+  background: rgba(0, 245, 212, 0.08);
+  border: 1px solid rgba(0, 245, 212, 0.45);
+  color: var(--cyan);
+  padding: 3px 8px;
+  font: 700 8px 'DM Mono', monospace;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.retry-conn-btn:hover {
+  background: var(--cyan);
+  color: #060911;
+}
+
 .meta-divider {
   color: #2b3852;
 }

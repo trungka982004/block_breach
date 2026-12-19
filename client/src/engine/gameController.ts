@@ -17,6 +17,7 @@ import type {
   WorldSnapshot,
 } from '../../../shared/src/types.js';
 import { SnapshotInterpolator } from '../net/interpolator.js';
+import { ClientPredictor } from '../net/predictor.js';
 import { HybridTransport } from '../net/transport.js';
 import { HudManager } from '../ui/hud.js';
 import { ScreensManager } from '../ui/screens.js';
@@ -32,6 +33,7 @@ export class GameController {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly transport = new HybridTransport();
   private readonly interpolator = new SnapshotInterpolator();
+  private readonly predictor = new ClientPredictor();
   private readonly audio = new AudioEngine();
   private readonly renderer: CyberpunkRenderer;
   private readonly hud = new HudManager();
@@ -87,6 +89,7 @@ export class GameController {
       id => this.input.selectWeapon(id),
       () => this.input.cycleWeapon(1)
     );
+    this.hud.onRetryConnection(() => void this.retryConnection());
 
     const soundBtn = document.querySelector<HTMLButtonElement>('#soundBtn');
     soundBtn?.addEventListener('click', () => {
@@ -136,6 +139,7 @@ export class GameController {
     this.activeVisibility = 'solo';
     this.renderer.clearVfx();
     this.interpolator.reset();
+    this.predictor.reset();
     this.input.resetTransient();
     this.lastPhase = 'lobby';
 
@@ -176,6 +180,7 @@ export class GameController {
     this.localSim = null;
     this.renderer.clearVfx();
     this.interpolator.reset();
+    this.predictor.reset();
     this.input.resetTransient();
     this.lastPhase = 'lobby';
     this.transport.send({
@@ -196,6 +201,7 @@ export class GameController {
     this.localSim = null;
     this.renderer.clearVfx();
     this.interpolator.reset();
+    this.predictor.reset();
     this.input.resetTransient();
     this.lastPhase = 'lobby';
     this.transport.send({
@@ -282,6 +288,7 @@ export class GameController {
       this.handlePhaseChange(this.latestSnapshot);
     } else if (this.transport.isOnline()) {
       this.interpolator.reset();
+      this.predictor.reset();
       this.lastPhase = 'lobby';
       this.screens.hideAll();
       this.hud.setVisible(true);
@@ -291,12 +298,27 @@ export class GameController {
     }
   }
 
+  private async retryConnection(): Promise<void> {
+    const mode = await this.transport.reconnectNow(this.screens.getCallsign());
+    if (mode === 'online') {
+      this.hud.toast('SERVER LINK RESTORED');
+      const entries = await this.transport.fetchLeaderboard();
+      if (entries.length > 0) {
+        this.leaderboard = entries;
+        this.screens.renderStartLeaderboard(entries);
+      }
+    } else {
+      this.hud.toast('SERVER STILL SLEEPING — RETRYING...');
+    }
+  }
+
   private returnToMenu(): void {
     this.inMatch = false;
     this.localSim = null;
     this.latestSnapshot = null;
     this.lastPhase = 'lobby';
     this.interpolator.reset();
+    this.predictor.reset();
     this.renderer.clearVfx();
     this.input.resetTransient();
     this.hud.setVisible(false);
@@ -321,6 +343,7 @@ export class GameController {
         this.localSim = null;
         this.inMatch = true;
         this.interpolator.reset();
+        this.predictor.reset();
         this.interpolator.push(msg.snapshot);
         this.latestSnapshot = msg.snapshot;
         this.lastPhase = 'lobby';
@@ -338,6 +361,14 @@ export class GameController {
       case 'snapshot':
         this.interpolator.push(msg.snapshot);
         this.latestSnapshot = msg.snapshot;
+        if (msg.snapshot.phase === 'playing' && this.localPlayerId) {
+          const srvPlayer = msg.snapshot.players.find(pl => pl.id === this.localPlayerId);
+          if (srvPlayer) {
+            this.predictor.syncFromServer(srvPlayer, msg.snapshot.obstacles);
+          }
+        } else {
+          this.predictor.reset();
+        }
         if (msg.events && msg.events.length > 0) {
           this.audio.handleEvents(msg.events);
           this.renderer.ingestEvents(msg.events, msg.snapshot);
@@ -415,9 +446,28 @@ export class GameController {
         renderSnapshot = this.localSim.getSnapshot();
         this.latestSnapshot = renderSnapshot;
       } else {
+        this.predictor.tickVisualSmoothing(dt);
         renderSnapshot = this.interpolator.sample(now) ?? this.latestSnapshot;
         if (renderSnapshot && renderSnapshot.phase === 'playing') {
           this.sendOnlineInput(now, renderSnapshot);
+          const pose = this.predictor.getPredictedPose();
+          if (pose && this.localPlayerId) {
+            renderSnapshot = {
+              ...renderSnapshot,
+              players: renderSnapshot.players.map(pl =>
+                pl.id === this.localPlayerId
+                  ? {
+                      ...pl,
+                      x: pose.x,
+                      y: pose.y,
+                      angle: pose.angle,
+                      walk: pose.walk,
+                      moving: pose.moving,
+                    }
+                  : pl
+              ),
+            };
+          }
         }
       }
 
@@ -461,12 +511,23 @@ export class GameController {
     if (!this.transport.isOnline()) return;
     const p =
       snapshot.players.find(pl => pl.id === this.localPlayerId) ?? snapshot.players[0];
-    const pos = p ? { x: p.x, y: p.y } : { x: ARENA_WIDTH * 0.5, y: ARENA_HEIGHT * 0.5 };
+    const pose = this.predictor.getPredictedPose();
+    const pos = pose
+      ? { x: pose.x, y: pose.y }
+      : p
+        ? { x: p.x, y: p.y }
+        : { x: ARENA_WIDTH * 0.5, y: ARENA_HEIGHT * 0.5 };
 
-    if (now - this.lastInputSentAt < INPUT_SEND_INTERVAL_MS) return;
-    this.lastInputSentAt = now;
+    const elapsedMs = now - this.lastInputSentAt;
+    if (elapsedMs < INPUT_SEND_INTERVAL_MS) return;
 
     const cmd = this.input.sampleCommand(pos);
+    const stepDt = Math.min(0.05, Math.max(FIXED_DT, elapsedMs / 1000));
+    this.lastInputSentAt = now;
+
+    if (p) {
+      this.predictor.predictInput(cmd, stepDt, snapshot.obstacles, p);
+    }
     this.transport.send({ type: 'input', cmd });
   }
 

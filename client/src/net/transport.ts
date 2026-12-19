@@ -12,6 +12,8 @@ export interface TransportStatus {
   pingMs: number;
   playerId: string | null;
   roomCode: string | null;
+  reconnecting: boolean;
+  reconnectAttempt: number;
 }
 
 type MessageListener = (msg: ServerMessage) => void;
@@ -20,6 +22,7 @@ type StatusListener = (status: TransportStatus) => void;
 const CONNECT_TIMEOUT_MS = 1200;
 const REMOTE_CONNECT_TIMEOUT_MS = 3000;
 const PING_INTERVAL_MS = 3000;
+const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 12000, 15000];
 
 function getConfiguredServerUrl(): string | null {
   const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
@@ -37,6 +40,12 @@ export class HybridTransport {
   private roomCode: string | null = null;
   private pingTimer: number | null = null;
   private connectTimer: number | null = null;
+  private reconnectTimer: number | null = null;
+  private reconnecting = false;
+  private reconnectAttempt = 0;
+  private lastCallsign = 'RUNNER';
+  private hadOnlineSession = false;
+  private manualDisconnect = false;
   private messageListeners = new Set<MessageListener>();
   private statusListeners = new Set<StatusListener>();
 
@@ -46,6 +55,8 @@ export class HybridTransport {
       pingMs: this.pingMs,
       playerId: this.playerId,
       roomCode: this.roomCode,
+      reconnecting: this.reconnecting,
+      reconnectAttempt: this.reconnectAttempt,
     };
   }
 
@@ -102,9 +113,13 @@ export class HybridTransport {
   }
 
   connect(callsign?: string): Promise<ConnectionMode> {
+    this.manualDisconnect = false;
+    if (callsign) this.lastCallsign = callsign;
+    this.clearReconnectTimer();
     this.disconnect(false);
     const url = this.resolveWsUrl();
     if (!url) {
+      this.reconnecting = false;
       this.setMode('offline');
       return Promise.resolve('offline');
     }
@@ -128,6 +143,7 @@ export class HybridTransport {
         if (!settled && this.mode !== 'online') {
           this.cleanupSocket();
           this.setMode('offline');
+          this.scheduleAutoReconnect();
           finish('offline');
         }
       }, timeoutMs);
@@ -141,11 +157,15 @@ export class HybridTransport {
             ws.close();
             return;
           }
+          this.hadOnlineSession = true;
+          this.reconnecting = false;
+          this.reconnectAttempt = 0;
+          this.clearReconnectTimer();
           this.setMode('online');
           this.send({
             v: PROTOCOL_VERSION,
             type: 'hello',
-            name: callsign || 'RUNNER',
+            name: this.lastCallsign || 'RUNNER',
           });
           this.startPingLoop();
           finish('online');
@@ -193,15 +213,18 @@ export class HybridTransport {
           }
           if (!settled) {
             this.setMode('offline');
+            this.scheduleAutoReconnect();
             finish('offline');
           } else if (this.mode === 'online') {
             this.roomCode = null;
             this.setMode('offline');
+            this.scheduleAutoReconnect();
           }
         });
       } catch {
         this.cleanupSocket();
         this.setMode('offline');
+        this.scheduleAutoReconnect();
         finish('offline');
       }
     });
@@ -240,7 +263,19 @@ export class HybridTransport {
     }
   }
 
+  reconnectNow(callsign?: string): Promise<ConnectionMode> {
+    this.reconnectAttempt = 0;
+    this.reconnecting = true;
+    this.emitStatus();
+    return this.connect(callsign || this.lastCallsign);
+  }
+
   disconnect(notify = true): void {
+    if (notify) {
+      this.manualDisconnect = true;
+      this.reconnecting = false;
+      this.clearReconnectTimer();
+    }
     this.stopPingLoop();
     if (this.connectTimer !== null) {
       window.clearTimeout(this.connectTimer);
@@ -251,6 +286,38 @@ export class HybridTransport {
     if (notify) {
       this.setMode('offline');
     }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private scheduleAutoReconnect(): void {
+    if (typeof window === 'undefined' || this.manualDisconnect) return;
+    if (!getConfiguredServerUrl() && !this.hadOnlineSession) return;
+    if (this.reconnectAttempt >= RECONNECT_DELAYS_MS.length) {
+      if (this.reconnecting) {
+        this.reconnecting = false;
+        this.emitStatus();
+      }
+      return;
+    }
+    if (this.reconnectTimer !== null) return;
+
+    const delay = RECONNECT_DELAYS_MS[this.reconnectAttempt];
+    this.reconnectAttempt++;
+    this.reconnecting = true;
+    this.emitStatus();
+
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.isOnline() && !this.manualDisconnect) {
+        void this.connect(this.lastCallsign);
+      }
+    }, delay);
   }
 
   private cleanupSocket(): void {
