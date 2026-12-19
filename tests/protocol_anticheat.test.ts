@@ -77,6 +77,25 @@ describe('Protocol Validator & Anti-Cheat', () => {
       type: 'upgrade_weapon', weaponId: 'launcher', stat: 'damage',
     }));
     assert.equal(launcherUpg.ok, true);
+
+    // Verify MetaTalents clamping (0..5) on create_room & join_room
+    const createWithMeta = parseClientMessage(JSON.stringify({
+      type: 'create_room',
+      mode: 'tournament',
+      visibility: 'coop',
+      rigId: 'netrunner',
+      meta: { vitality: 99, firepower: -4, greed: 3.9, surge: 'hack' },
+    }));
+    assert.equal(createWithMeta.ok, true);
+    if (createWithMeta.ok && createWithMeta.msg.type === 'create_room') {
+      assert.equal(createWithMeta.msg.rigId, 'netrunner');
+      assert.deepEqual(createWithMeta.msg.meta, {
+        vitality: 5,
+        firepower: 0,
+        greed: 3,
+        surge: 0,
+      });
+    }
   });
 
   it('throttles flood attempts with token-bucket RateLimiter and refills over time', () => {

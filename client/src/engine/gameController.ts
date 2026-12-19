@@ -150,6 +150,7 @@ export class GameController {
     this.input.resetTransient();
     this.lastPhase = 'lobby';
 
+    const meta = this.screens.getMetaTalents();
     if (this.transport.isOnline()) {
       this.localSim = null;
       this.transport.send({
@@ -158,6 +159,7 @@ export class GameController {
         visibility: 'solo',
         name: callsign,
         rigId,
+        meta,
       });
       return;
     }
@@ -165,7 +167,7 @@ export class GameController {
     // Offline local fallback (zero error popups)
     this.localSim = new GameSimulation({ mode });
     this.localPlayerId = 'local-1';
-    this.localSim.addPlayer(this.localPlayerId, callsign, rigId);
+    this.localSim.addPlayer(this.localPlayerId, callsign, rigId, meta);
     this.localSim.start(mode);
     this.inMatch = true;
     this.latestSnapshot = this.localSim.getSnapshot();
@@ -198,6 +200,7 @@ export class GameController {
       visibility: 'coop',
       name: callsign,
       rigId,
+      meta: this.screens.getMetaTalents(),
     });
   }
 
@@ -220,6 +223,7 @@ export class GameController {
       code,
       name: callsign,
       rigId,
+      meta: this.screens.getMetaTalents(),
     });
   }
 
@@ -411,6 +415,7 @@ export class GameController {
 
       case 'run_over':
         this.leaderboard = msg.leaderboard;
+        this.screens.awardShards(msg.summary.shardsEarned || 0);
         this.screens.renderStartLeaderboard(this.leaderboard);
         this.screens.renderGameOver(msg.summary, this.leaderboard);
         this.hud.setVisible(false);
@@ -450,6 +455,7 @@ export class GameController {
       this.hud.setVisible(false);
       if (this.localSim) {
         const summary = this.localSim.getRunSummary();
+        this.screens.awardShards(summary.shardsEarned || 0);
         this.recordLocalRun(summary);
         this.screens.renderGameOver(summary, this.leaderboard);
       }

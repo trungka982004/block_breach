@@ -1,7 +1,9 @@
+import { META_TALENT_MAX_TIER } from './constants.js';
 import type {
   GameMode,
   InputCommand,
   LeaderboardEntry,
+  MetaTalents,
   RigId,
   RoomVisibility,
   RunSummary,
@@ -22,8 +24,8 @@ const VALID_RIGS = new Set<RigId>(['edgerunner', 'vanguard', 'netrunner']);
 
 export type ClientMessage =
   | { v?: number; type: 'hello'; name: string }
-  | { v?: number; type: 'create_room'; mode: GameMode; visibility: RoomVisibility; name?: string; rigId?: RigId }
-  | { v?: number; type: 'join_room'; code: string; name?: string; rigId?: RigId }
+  | { v?: number; type: 'create_room'; mode: GameMode; visibility: RoomVisibility; name?: string; rigId?: RigId; meta?: MetaTalents }
+  | { v?: number; type: 'join_room'; code: string; name?: string; rigId?: RigId; meta?: MetaTalents }
   | { v?: number; type: 'input'; cmd: InputCommand }
   | { v?: number; type: 'shop_buy'; itemId: string }
   | { v?: number; type: 'upgrade_weapon'; weaponId: WeaponId; stat: WeaponUpgradeStat }
@@ -90,6 +92,24 @@ export function sanitizeRigId(raw: unknown): RigId {
   return 'edgerunner';
 }
 
+function clampTier(v: unknown): number {
+  if (!isFiniteNumber(v)) return 0;
+  return Math.max(0, Math.min(META_TALENT_MAX_TIER, Math.floor(v)));
+}
+
+export function sanitizeMetaTalents(raw: unknown): MetaTalents {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { vitality: 0, firepower: 0, greed: 0, surge: 0 };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    vitality: clampTier(obj.vitality),
+    firepower: clampTier(obj.firepower),
+    greed: clampTier(obj.greed),
+    surge: clampTier(obj.surge),
+  };
+}
+
 export function parseClientMessage(raw: string): ParseResult {
   if (typeof raw !== 'string' || raw.length === 0) {
     return { ok: false, error: 'Empty payload' };
@@ -145,6 +165,7 @@ export function parseClientMessage(raw: string): ParseResult {
           visibility,
           name: obj.name !== undefined ? sanitizeCallsign(obj.name) : undefined,
           rigId: sanitizeRigId(obj.rigId),
+          meta: obj.meta !== undefined ? sanitizeMetaTalents(obj.meta) : undefined,
         },
       };
     }
@@ -162,6 +183,7 @@ export function parseClientMessage(raw: string): ParseResult {
           code,
           name: obj.name !== undefined ? sanitizeCallsign(obj.name) : undefined,
           rigId: sanitizeRigId(obj.rigId),
+          meta: obj.meta !== undefined ? sanitizeMetaTalents(obj.meta) : undefined,
         },
       };
     }

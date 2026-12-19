@@ -8,10 +8,14 @@ export type RoomVisibility = 'solo' | 'coop';
 export type RoomPhase = 'lobby' | 'playing' | 'shop' | 'paused' | 'over' | 'victory';
 export type WeaponId = 'hands' | 'sidearm' | 'shotgun' | 'rifle' | 'railgun' | 'launcher';
 export type WeaponUpgradeStat = 'damage' | 'rate' | 'mag';
-export type EnemyType = 'infected' | 'brute' | 'spitter' | 'dasher' | 'boss';
+export type EnemyType = 'infected' | 'brute' | 'spitter' | 'dasher' | 'boss' | 'apex';
 export type PickupType = 'medkit' | 'ammo';
 export type FloorPattern = 'grid' | 'plates' | 'circuit' | 'hex' | 'hazard';
 export type RigId = 'edgerunner' | 'vanguard' | 'netrunner';
+export type HazardType = 'laser_gate' | 'overdrive_pad';
+export type HazardPhase = 'idle' | 'warning' | 'active';
+export type MetaTalentId = 'vitality' | 'firepower' | 'greed' | 'surge';
+export type MetaTalents = Record<MetaTalentId, number>;
 
 export interface InputCommand {
   seq: number;
@@ -93,6 +97,9 @@ export interface EnemyState {
   dashTime: number;
   dashAngle: number;
   enraged: boolean;
+  laserAngle?: number;
+  laserTelegraph?: number;
+  laserActive?: number;
 }
 
 export interface BulletState {
@@ -182,6 +189,18 @@ export interface ShockwaveState {
   color: string;
 }
 
+export interface HazardState {
+  id: number;
+  type: HazardType;
+  x: number;
+  y: number;
+  x2?: number;
+  y2?: number;
+  r: number;
+  phase: HazardPhase;
+  timer: number;
+}
+
 export type SimEventType =
   | 'shot'
   | 'hit'
@@ -246,6 +265,7 @@ export interface WorldSnapshot {
   cores: CoreState[];
   pickups: PickupState[];
   obstacles: ObstacleRect[];
+  hazards: HazardState[];
   shockwaves: ShockwaveState[];
   stats: RunStats;
 }
@@ -257,6 +277,7 @@ export interface RunSummary {
   kills: number;
   score: number;
   durationSec: number;
+  shardsEarned: number;
   players: {
     id: string;
     name: string;

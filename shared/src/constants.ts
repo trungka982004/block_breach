@@ -1,4 +1,4 @@
-import type { MapLayoutDef, RigId, WeaponId } from './types.js';
+import type { MapLayoutDef, MetaTalentId, MetaTalents, RigId, WeaponId } from './types.js';
 
 export const SIM_TICK_RATE = 60;
 export const NET_SNAPSHOT_RATE = 20;
@@ -48,6 +48,7 @@ export interface SectorDef {
   spitterChance: number;
   dasherChance: number;
   boss: boolean;
+  bossType?: 'boss' | 'apex';
   spawnDelay: number;
   accent: string;
   barrels: number;
@@ -58,12 +59,12 @@ export const SECTORS: readonly SectorDef[] = [
   { name: '02 CHROME DOCKS', count: 8, bruteChance: 0.16, spitterChance: 0.2, dasherChance: 0, boss: false, spawnDelay: 0.84, accent: '#fee440', barrels: 3 },
   { name: '03 DATA VAULT', count: 10, bruteChance: 0.2, spitterChance: 0.22, dasherChance: 0.18, boss: false, spawnDelay: 0.76, accent: '#9b5de5', barrels: 3 },
   { name: '04 BIO SYNTH LAB', count: 12, bruteChance: 0.26, spitterChance: 0.25, dasherChance: 0.2, boss: false, spawnDelay: 0.68, accent: '#b4ff5c', barrels: 4 },
-  { name: '05 CORP FIREWALL', count: 14, bruteChance: 0.3, spitterChance: 0.24, dasherChance: 0.22, boss: true, spawnDelay: 0.62, accent: '#ff2a85', barrels: 4 },
+  { name: '05 CORP FIREWALL', count: 14, bruteChance: 0.3, spitterChance: 0.24, dasherChance: 0.22, boss: true, bossType: 'boss', spawnDelay: 0.62, accent: '#ff2a85', barrels: 4 },
   { name: '06 SUBGRID TRANSIT', count: 15, bruteChance: 0.32, spitterChance: 0.26, dasherChance: 0.24, boss: false, spawnDelay: 0.58, accent: '#38b6ff', barrels: 4 },
   { name: '07 FOUNDRY KILN', count: 16, bruteChance: 0.34, spitterChance: 0.26, dasherChance: 0.26, boss: false, spawnDelay: 0.54, accent: '#ff6d38', barrels: 5 },
   { name: '08 NEURAL NEXUS', count: 18, bruteChance: 0.36, spitterChance: 0.28, dasherChance: 0.27, boss: false, spawnDelay: 0.5, accent: '#c98cff', barrels: 5 },
   { name: '09 BLACK ICE CORE', count: 20, bruteChance: 0.38, spitterChance: 0.28, dasherChance: 0.28, boss: false, spawnDelay: 0.46, accent: '#00f5d4', barrels: 5 },
-  { name: '10 MEGACORP SPIRE', count: 22, bruteChance: 0.4, spitterChance: 0.28, dasherChance: 0.3, boss: true, spawnDelay: 0.42, accent: '#ff2a85', barrels: 6 },
+  { name: '10 MEGACORP SPIRE', count: 22, bruteChance: 0.4, spitterChance: 0.28, dasherChance: 0.3, boss: true, bossType: 'apex', spawnDelay: 0.42, accent: '#ff2a85', barrels: 6 },
 ];
 
 // 10 distinct normalized pillar layouts (0..1) keeping center spawn clear
@@ -300,6 +301,17 @@ export const ENEMY_CONFIG = {
     reward: 80,
     xp: 120,
   },
+  apex: {
+    name: 'APEX CORE',
+    radius: 32,
+    speed: 42,
+    hpBase: 76,
+    fireCd: 1.4,
+    laserCd: 5.2,
+    contactDmg: 26,
+    reward: 150,
+    xp: 240,
+  },
 } as const;
 
 export const COMBO_CONFIG = {
@@ -374,3 +386,55 @@ export const REVIVE_CONFIG = {
   healRatio: 0.45,
   invuln: 1.5,
 } as const;
+
+export const META_TALENT_MAX_TIER = 5;
+
+export interface MetaTalentDef {
+  id: MetaTalentId;
+  name: string;
+  desc: string;
+  baseCost: number;
+  maxTier: number;
+}
+
+export const META_TALENTS: Record<MetaTalentId, MetaTalentDef> = {
+  vitality: {
+    id: 'vitality',
+    name: 'VITALITY',
+    desc: '+10 Max HP per tier',
+    baseCost: 20,
+    maxTier: META_TALENT_MAX_TIER,
+  },
+  firepower: {
+    id: 'firepower',
+    name: 'FIREPOWER',
+    desc: '+6% Base DMG per tier',
+    baseCost: 25,
+    maxTier: META_TALENT_MAX_TIER,
+  },
+  greed: {
+    id: 'greed',
+    name: 'GREED',
+    desc: '+15 Start Cash · +10% Kill Cash',
+    baseCost: 20,
+    maxTier: META_TALENT_MAX_TIER,
+  },
+  surge: {
+    id: 'surge',
+    name: 'SURGE',
+    desc: '+12% Starting Overdrive Energy',
+    baseCost: 25,
+    maxTier: META_TALENT_MAX_TIER,
+  },
+};
+
+export function metaTalentCost(id: MetaTalentId, tier: number): number {
+  return Math.round(META_TALENTS[id].baseCost * Math.pow(1.5, Math.max(0, tier)));
+}
+
+export const DEFAULT_META_TALENTS: MetaTalents = {
+  vitality: 0,
+  firepower: 0,
+  greed: 0,
+  surge: 0,
+};

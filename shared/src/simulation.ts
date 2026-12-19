@@ -6,6 +6,7 @@ import {
   ENEMY_CONFIG,
   MAP_LAYOUTS,
   MAX_PLAYERS,
+  META_TALENT_MAX_TIER,
   OVERDRIVE_CONFIG,
   PICKUP_CONFIG,
   PLAYER_COLORS,
@@ -32,9 +33,12 @@ import type {
   EnemyType,
   FloorPattern,
   GameMode,
+  HazardState,
   InputCommand,
+  MetaTalents,
   ObstacleRect,
   PickupState,
+  PickupType,
   PlayerState,
   RigId,
   RoomPhase,
@@ -69,6 +73,35 @@ function createEmptyStats(): RunStats {
     totalKills: 0,
     maxCombo: 0,
   };
+}
+
+function clampMeta(meta?: Partial<MetaTalents>): MetaTalents {
+  const clampTier = (v: unknown): number =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? Math.max(0, Math.min(META_TALENT_MAX_TIER, Math.floor(v)))
+      : 0;
+  return {
+    vitality: clampTier(meta?.vitality),
+    firepower: clampTier(meta?.firepower),
+    greed: clampTier(meta?.greed),
+    surge: clampTier(meta?.surge),
+  };
+}
+
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-8) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 }
 
 function createDefaultAmmo(): Record<WeaponId, number> {
@@ -117,11 +150,13 @@ export class GameSimulation {
   public cores: CoreState[] = [];
   public pickups: PickupState[] = [];
   public obstacles: ObstacleRect[] = [];
+  public hazards: HazardState[] = [];
   public shockwaves: ShockwaveState[] = [];
   public stats: RunStats = createEmptyStats();
 
   private rngState: number;
   private nextEntityId = 1;
+  private playerMeta: Map<string, MetaTalents> = new Map();
   private inputs: Map<string, InputCommand> = new Map();
   private fireCooldowns: Map<string, number> = new Map();
   private pendingDash: Set<string> = new Set();
@@ -163,7 +198,12 @@ export class GameSimulation {
     return pos;
   }
 
-  public addPlayer(id: string, name = '', rigId: RigId = 'edgerunner'): PlayerState | null {
+  public addPlayer(
+    id: string,
+    name = '',
+    rigId: RigId = 'edgerunner',
+    meta?: Partial<MetaTalents>,
+  ): PlayerState | null {
     const existing = this.players.get(id);
     if (existing) return existing;
     if (this.players.size >= MAX_PLAYERS) return null;
@@ -172,6 +212,8 @@ export class GameSimulation {
     const color = PLAYER_COLORS[index % PLAYER_COLORS.length];
     const pos = this.getSpawnPosition(index);
     const rig = RIGS[rigId] ?? RIGS.edgerunner;
+    const cleanMeta = clampMeta(meta);
+    const maxHp = rig.maxHp + 10 * cleanMeta.vitality;
 
     const player: PlayerState = {
       id,
@@ -184,19 +226,19 @@ export class GameSimulation {
       angle: 0,
       walk: 0,
       moving: false,
-      hp: rig.maxHp,
-      maxHp: rig.maxHp,
+      hp: maxHp,
+      maxHp,
       stamina: 100,
       maxStamina: 100,
-      energy: 0,
+      energy: Math.min(OVERDRIVE_CONFIG.maxEnergy, 12 * cleanMeta.surge),
       maxEnergy: OVERDRIVE_CONFIG.maxEnergy,
       overdrive: 0,
       overdriveDuration: rig.overdriveDuration,
-      cash: 0,
+      cash: 15 * cleanMeta.greed,
       xp: 0,
       xpNext: 60,
       level: 1,
-      damageMul: rig.damageMul,
+      damageMul: rig.damageMul * (1 + 0.06 * cleanMeta.firepower),
       rateMul: rig.rateMul,
       speedMul: rig.speedMul,
       critChance: 0,
@@ -219,6 +261,7 @@ export class GameSimulation {
     };
 
     this.players.set(id, player);
+    this.playerMeta.set(id, cleanMeta);
     this.fireCooldowns.set(id, 0);
     return player;
   }
@@ -226,6 +269,7 @@ export class GameSimulation {
   public removePlayer(id: string): boolean {
     if (!this.players.has(id)) return false;
     this.players.delete(id);
+    this.playerMeta.delete(id);
     this.inputs.delete(id);
     this.fireCooldowns.delete(id);
     this.pendingDash.delete(id);
@@ -265,6 +309,7 @@ export class GameSimulation {
     this.cores = [];
     this.pickups = [];
     this.obstacles = [];
+    this.hazards = [];
     this.shockwaves = [];
     this.stats = createEmptyStats();
     this.inputs.clear();
@@ -276,25 +321,27 @@ export class GameSimulation {
     for (const p of this.players.values()) {
       const pos = this.getSpawnPosition(idx++);
       const rig = RIGS[p.rigId] ?? RIGS.edgerunner;
+      const meta = this.playerMeta.get(p.id) ?? clampMeta();
+      const maxHp = rig.maxHp + 10 * meta.vitality;
       p.rigId = rig.id;
       p.x = pos.x;
       p.y = pos.y;
       p.angle = 0;
       p.walk = 0;
       p.moving = false;
-      p.hp = rig.maxHp;
-      p.maxHp = rig.maxHp;
+      p.hp = maxHp;
+      p.maxHp = maxHp;
       p.stamina = 100;
       p.maxStamina = 100;
-      p.energy = 0;
+      p.energy = Math.min(OVERDRIVE_CONFIG.maxEnergy, 12 * meta.surge);
       p.maxEnergy = OVERDRIVE_CONFIG.maxEnergy;
       p.overdrive = 0;
       p.overdriveDuration = rig.overdriveDuration;
-      p.cash = 0;
+      p.cash = 15 * meta.greed;
       p.xp = 0;
       p.xpNext = 60;
       p.level = 1;
-      p.damageMul = rig.damageMul;
+      p.damageMul = rig.damageMul * (1 + 0.06 * meta.firepower);
       p.rateMul = rig.rateMul;
       p.speedMul = rig.speedMul;
       p.critChance = 0;
@@ -481,11 +528,15 @@ export class GameSimulation {
     return 1 + Math.max(0, this.players.size - 1) * 0.45;
   }
 
-  private isBossWave(): boolean {
+  private getBossType(): 'boss' | 'apex' | null {
     if (this.mode === 'tournament') {
-      return Boolean(SECTORS[this.wave - 1]?.boss);
+      const sec = SECTORS[this.wave - 1];
+      if (!sec?.boss) return null;
+      return sec.bossType ?? 'boss';
     }
-    return this.wave > 0 && this.wave % 5 === 0;
+    if (this.wave > 0 && this.wave % 10 === 0) return 'apex';
+    if (this.wave > 0 && this.wave % 5 === 0) return 'boss';
+    return null;
   }
 
   private loadMapLayout(wave: number): void {
@@ -537,9 +588,61 @@ export class GameSimulation {
     }
 
     this.spawnBarrels();
+    this.spawnHazards();
 
-    if (this.isBossWave()) {
-      this.spawnBoss(coopScale);
+    const bossType = this.getBossType();
+    if (bossType) {
+      this.spawnBoss(coopScale, bossType);
+    }
+  }
+
+  private spawnHazards(): void {
+    this.hazards = [];
+    if (this.wave < 4) return;
+
+    // 1 Overdrive Pad at an open spot
+    const padCandidates = [
+      { x: this.arenaWidth * 0.5, y: this.arenaHeight * 0.34 },
+      { x: this.arenaWidth * 0.5, y: this.arenaHeight * 0.66 },
+      { x: this.arenaWidth * 0.34, y: this.arenaHeight * 0.5 },
+      { x: this.arenaWidth * 0.66, y: this.arenaHeight * 0.5 },
+    ];
+    let padPos = padCandidates[0];
+    for (const c of padCandidates) {
+      if (!this.obstacles.some(o => circleIntersectsRect(c.x, c.y, 40, o))) {
+        padPos = c;
+        break;
+      }
+    }
+    this.hazards.push({
+      id: this.nextEntityId++,
+      type: 'overdrive_pad',
+      x: Math.round(padPos.x),
+      y: Math.round(padPos.y),
+      r: 36,
+      phase: 'active',
+      timer: 0,
+    });
+
+    // 1-2 Laser Gates
+    const gateCount = this.wave >= 7 ? 2 : 1;
+    const gateDefs = [
+      { x: this.arenaWidth * 0.32, y: this.arenaHeight * 0.14, x2: this.arenaWidth * 0.32, y2: this.arenaHeight * 0.36 },
+      { x: this.arenaWidth * 0.68, y: this.arenaHeight * 0.64, x2: this.arenaWidth * 0.68, y2: this.arenaHeight * 0.86 },
+    ];
+    for (let i = 0; i < gateCount; i++) {
+      const g = gateDefs[i];
+      this.hazards.push({
+        id: this.nextEntityId++,
+        type: 'laser_gate',
+        x: Math.round(g.x),
+        y: Math.round(g.y),
+        x2: Math.round(g.x2),
+        y2: Math.round(g.y2),
+        r: 10,
+        phase: 'idle',
+        timer: 2.0 + i * 0.8,
+      });
     }
   }
 
@@ -596,7 +699,43 @@ export class GameSimulation {
     }
   }
 
-  private spawnBoss(coopScale: number): void {
+  private spawnBoss(coopScale: number, bossType: 'boss' | 'apex' = 'boss'): void {
+    if (bossType === 'apex') {
+      const cfg = ENEMY_CONFIG.apex;
+      const hp = Math.round((cfg.hpBase + this.wave * 5) * coopScale);
+      const apex: EnemyState = {
+        id: this.nextEntityId++,
+        type: 'apex',
+        name: cfg.name,
+        x: this.arenaWidth / 2,
+        y: -32,
+        r: cfg.radius,
+        hp,
+        maxHp: hp,
+        speed: cfg.speed,
+        hit: 0,
+        phase: 0,
+        telegraph: 0,
+        fireCd: 1.1,
+        chargeCd: cfg.laserCd,
+        dashTime: 0,
+        dashAngle: Math.PI / 2,
+        enraged: false,
+        laserAngle: Math.PI / 2,
+        laserTelegraph: 0,
+        laserActive: 0,
+      };
+      this.enemies.push(apex);
+      this.emit({
+        type: 'boss_spawn',
+        x: apex.x,
+        y: 36,
+        color: '#00f5d4',
+        text: `WARNING: ${cfg.name} DETECTED!`,
+      });
+      return;
+    }
+
     const cfg = ENEMY_CONFIG.boss;
     const hp = Math.round((cfg.hpBase + this.wave * 4) * coopScale);
     const boss: EnemyState = {
@@ -628,13 +767,13 @@ export class GameSimulation {
     });
   }
 
-  private spawnEnemy(forcedType?: Exclude<EnemyType, 'boss'>): void {
+  private spawnEnemy(forcedType?: Exclude<EnemyType, 'boss' | 'apex'>): void {
     const side = Math.floor(this.rand() * 4);
     const pad = 28;
     const x = side === 0 ? -pad : side === 1 ? this.arenaWidth + pad : this.rand() * this.arenaWidth;
     const y = side === 2 ? -pad : side === 3 ? this.arenaHeight + pad : this.rand() * this.arenaHeight;
 
-    let type: Exclude<EnemyType, 'boss'>;
+    let type: Exclude<EnemyType, 'boss' | 'apex'>;
     if (forcedType) {
       type = forcedType;
     } else {
@@ -824,9 +963,9 @@ export class GameSimulation {
     });
   }
 
-  private maybeSpawnPickup(x: number, y: number, guaranteed = false): void {
+  private maybeSpawnPickup(x: number, y: number, guaranteed = false, forcedType?: PickupType): void {
     if (!guaranteed && this.rand() > PICKUP_CONFIG.dropChance) return;
-    const type = this.rand() < PICKUP_CONFIG.medkitWeight ? 'medkit' : 'ammo';
+    const type: PickupType = forcedType ?? (this.rand() < PICKUP_CONFIG.medkitWeight ? 'medkit' : 'ammo');
     const pos = { x, y };
     resolveObstacles(pos, 12, this.obstacles);
     clampToArena(pos, 12, this.arenaWidth, this.arenaHeight);
@@ -858,10 +997,13 @@ export class GameSimulation {
 
     const comboMul = 1 + Math.min(COMBO_CONFIG.maxMul - 1, (this.combo - 1) * COMBO_CONFIG.step);
     const cfg = ENEMY_CONFIG[e.type];
-    const reward = Math.round(cfg.reward * comboMul);
     const xpGain = Math.round(cfg.xp * comboMul);
 
     const recipient = killer ?? this.getAlivePlayers()[0] ?? null;
+    const greedTier = recipient ? (this.playerMeta.get(recipient.id)?.greed ?? 0) : 0;
+    const cashMul = 1 + 0.1 * greedTier;
+    const reward = Math.round(cfg.reward * comboMul * cashMul);
+
     if (recipient) {
       recipient.cash += reward;
       this.stats.cashEarned += reward;
@@ -871,7 +1013,32 @@ export class GameSimulation {
       }
     }
 
-    if (e.type === 'boss') {
+    if (e.type === 'apex') {
+      this.stats.bossesDefeated++;
+      this.shockwaves.push({
+        id: this.nextEntityId++,
+        x: e.x,
+        y: e.y,
+        r: 22,
+        maxR: 210,
+        t: 0.5,
+        maxT: 0.5,
+        color: '#00f5d4',
+      });
+      this.emit({
+        type: 'explosion',
+        x: e.x,
+        y: e.y,
+        value: 210,
+        color: '#00f5d4',
+        text: `${e.name ?? 'APEX CORE'} DESTROYED!`,
+      });
+      for (let i = 0; i < 6; i++) {
+        this.spawnCore(e.x, e.y, OVERDRIVE_CONFIG.bruteCoreValue);
+      }
+      this.maybeSpawnPickup(e.x - 18, e.y, true, 'medkit');
+      this.maybeSpawnPickup(e.x + 18, e.y, true, 'ammo');
+    } else if (e.type === 'boss') {
       this.stats.bossesDefeated++;
       this.shockwaves.push({
         id: this.nextEntityId++,
@@ -1047,7 +1214,7 @@ export class GameSimulation {
 
         const nx = dist > 0.001 ? dx / dist : 1;
         const ny = dist > 0.001 ? dy / dist : 0;
-        const force = (e.type === 'boss' ? 18 : 52) * (1 - dist / (blastRadius + e.r + 24));
+        const force = (e.type === 'boss' || e.type === 'apex' ? 16 : 52) * (1 - dist / (blastRadius + e.r + 24));
         e.x += nx * force;
         e.y += ny * force;
         resolveObstacles(e, e.r, this.obstacles);
@@ -1255,7 +1422,7 @@ export class GameSimulation {
             const ex = e.x - p.x;
             const ey = e.y - p.y;
             const dist = Math.hypot(ex, ey);
-            const reach = 50 + (e.type === 'boss' ? 14 : 0);
+            const reach = 50 + (e.type === 'boss' || e.type === 'apex' ? 16 : 0);
             return dist > 0 && dist < reach && (Math.cos(p.angle) * ex) / dist + (Math.sin(p.angle) * ey) / dist > 0.45;
           });
 
@@ -1586,6 +1753,109 @@ export class GameSimulation {
             e.dashAngle = a;
           }
         }
+      } else if (e.type === 'apex') {
+        const cfg = ENEMY_CONFIG.apex;
+        if (!e.enraged && e.hp <= e.maxHp * 0.5) {
+          e.enraged = true;
+          e.speed = cfg.speed * 1.2;
+          this.shockwaves.push({
+            id: this.nextEntityId++,
+            x: e.x,
+            y: e.y,
+            r: 20,
+            maxR: 195,
+            t: 0.45,
+            maxT: 0.45,
+            color: '#00f5d4',
+          });
+          this.spawnEnemy('dasher');
+          this.spawnEnemy('dasher');
+          this.spawnEnemy('spitter');
+          this.emit({
+            type: 'boss_spawn',
+            x: e.x,
+            y: e.y,
+            color: '#00f5d4',
+            text: 'APEX CORE OVERCLOCKED!',
+          });
+        }
+
+        if ((e.laserActive ?? 0) > 0) {
+          e.laserActive = Math.max(0, (e.laserActive ?? 0) - dt);
+          e.laserAngle = (e.laserAngle ?? a) + 1.35 * dt;
+          const beamAngle = e.laserAngle;
+          let endX = e.x;
+          let endY = e.y;
+          const cosB = Math.cos(beamAngle);
+          const sinB = Math.sin(beamAngle);
+          for (let dist = 16; dist <= 900; dist += 12) {
+            const bx = e.x + cosB * dist;
+            const by = e.y + sinB * dist;
+            if (bx < 0 || bx > this.arenaWidth || by < 0 || by > this.arenaHeight) {
+              endX = bx;
+              endY = by;
+              break;
+            }
+            if (this.obstacles.some(o => circleIntersectsRect(bx, by, 4, o))) {
+              endX = bx;
+              endY = by;
+              break;
+            }
+            endX = bx;
+            endY = by;
+          }
+
+          for (const p of this.players.values()) {
+            if (!p.alive || p.invuln > 0) continue;
+            if (pointToSegmentDist(p.x, p.y, e.x, e.y, endX, endY) <= 16) {
+              p.invuln = 0.35;
+              this.damagePlayer(p, 18, '#00f5d4');
+            }
+          }
+
+          if (e.laserActive <= 0) {
+            e.chargeCd = e.enraged ? cfg.laserCd * 0.78 : cfg.laserCd;
+          }
+        } else if ((e.laserTelegraph ?? 0) > 0) {
+          e.laserTelegraph = Math.max(0, (e.laserTelegraph ?? 0) - dt);
+          if (e.laserTelegraph <= 0) {
+            e.laserActive = 0.75;
+          }
+        } else {
+          if (d > e.r + target.r + 3) {
+            e.x += Math.cos(a) * e.speed * dt;
+            e.y += Math.sin(a) * e.speed * dt;
+          }
+          e.fireCd -= dt;
+          e.chargeCd -= dt;
+          if (e.chargeCd <= 0) {
+            e.laserTelegraph = 0.9;
+            e.laserAngle = a;
+          } else if (e.fireCd <= 0) {
+            e.phase += 0.35;
+            const projSpeed = e.enraged ? 265 : 225;
+            for (let i = 0; i < 8; i++) {
+              const va = e.phase + (i * Math.PI * 2) / 8;
+              const col = i % 2 === 0 ? '#00f5d4' : '#ff2a85';
+              this.bullets.push({
+                id: this.nextEntityId++,
+                ownerId: `enemy:${e.id}`,
+                fromEnemy: true,
+                x: e.x + Math.cos(va) * (e.r + 4),
+                y: e.y + Math.sin(va) * (e.r + 4),
+                vx: Math.cos(va) * projSpeed,
+                vy: Math.sin(va) * projSpeed,
+                r: 6,
+                life: 3.0,
+                damage: 14,
+                color: col,
+                overdrive: false,
+              });
+            }
+            this.emit({ type: 'shot', x: e.x, y: e.y, color: '#00f5d4' });
+            e.fireCd = e.enraged ? cfg.fireCd * 0.78 : cfg.fireCd;
+          }
+        }
       } else if (e.type === 'boss') {
         const cfg = ENEMY_CONFIG.boss;
         if (!e.enraged && e.hp <= e.maxHp * 0.5) {
@@ -1690,16 +1960,56 @@ export class GameSimulation {
         if (Math.hypot(p.x - e.x, p.y - e.y) <= e.r + p.r + 3) {
           const isSlam = (e.type === 'boss' || e.type === 'dasher') && e.dashTime > 0;
           const baseContact =
-            e.type === 'boss'
-              ? ENEMY_CONFIG.boss.contactDmg
-              : e.type === 'dasher'
-                ? ENEMY_CONFIG.dasher.contactDmg
-                : e.type === 'brute'
-                  ? ENEMY_CONFIG.brute.contactDmg
-                  : ENEMY_CONFIG.infected.contactDmg;
+            e.type === 'apex'
+              ? ENEMY_CONFIG.apex.contactDmg
+              : e.type === 'boss'
+                ? ENEMY_CONFIG.boss.contactDmg
+                : e.type === 'dasher'
+                  ? ENEMY_CONFIG.dasher.contactDmg
+                  : e.type === 'brute'
+                    ? ENEMY_CONFIG.brute.contactDmg
+                    : ENEMY_CONFIG.infected.contactDmg;
           const taken = isSlam ? baseContact : baseContact * dt;
           p.invuln = isSlam ? 0.35 : 0.12;
           this.damagePlayer(p, taken, '#ff2a85');
+        }
+      }
+    }
+
+    if (this.phase !== 'playing') return [...this.events];
+
+    // 5b. Update Dynamic Map Hazards
+    for (const h of this.hazards) {
+      if (h.type === 'overdrive_pad') {
+        for (const p of this.players.values()) {
+          if (!p.alive) continue;
+          if (Math.hypot(p.x - h.x, p.y - h.y) <= h.r) {
+            this.addEnergy(p, 12 * dt);
+            p.stamina = Math.min(p.maxStamina, p.stamina + 10 * dt);
+          }
+        }
+      } else if (h.type === 'laser_gate') {
+        h.timer -= dt;
+        if (h.timer <= 0) {
+          if (h.phase === 'idle') {
+            h.phase = 'warning';
+            h.timer = 1.1;
+          } else if (h.phase === 'warning') {
+            h.phase = 'active';
+            h.timer = 1.3;
+          } else {
+            h.phase = 'idle';
+            h.timer = 2.0;
+          }
+        }
+        if (h.phase === 'active' && h.x2 !== undefined && h.y2 !== undefined) {
+          for (const p of this.players.values()) {
+            if (!p.alive || p.invuln > 0) continue;
+            if (pointToSegmentDist(p.x, p.y, h.x, h.y, h.x2, h.y2) <= 10) {
+              p.invuln = 0.45;
+              this.damagePlayer(p, 16, '#ff2a85');
+            }
+          }
         }
       }
     }
@@ -1901,6 +2211,7 @@ export class GameSimulation {
       cores: this.cores.map(c => ({ ...c })),
       pickups: this.pickups.map(pk => ({ ...pk })),
       obstacles: this.obstacles.map(o => ({ ...o })),
+      hazards: this.hazards.map(h => ({ ...h })),
       shockwaves: this.shockwaves.map(s => ({ ...s })),
       stats: { ...this.stats },
     };
@@ -1916,6 +2227,11 @@ export class GameSimulation {
         (victory ? 2500 : 0),
     );
 
+    const shardsEarned = Math.max(
+      5,
+      Math.floor(this.wave * 6 + this.stats.totalKills * 0.4 + this.stats.bossesDefeated * 20),
+    );
+
     return {
       mode: this.mode,
       victory,
@@ -1923,6 +2239,7 @@ export class GameSimulation {
       kills: this.stats.totalKills,
       score,
       durationSec: Math.round(this.time * 10) / 10,
+      shardsEarned,
       players: Array.from(this.players.values()).map(p => ({
         id: p.id,
         name: p.name,

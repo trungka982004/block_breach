@@ -285,12 +285,12 @@ describe('GameSimulation (Shared Deterministic Core)', () => {
     const summary = sim.getRunSummary();
     assert.equal(summary.mode, 'tournament');
 
-    // Jump to Sector 10 (Final Boss wave)
+    // Jump to Sector 10 (Final Boss APEX CORE)
     sim.wave = SECTORS.length - 1;
     sim.phase = 'shop';
     sim.nextWave('p1', true);
     assert.equal(sim.wave, 10);
-    assert.ok(sim.enemies.some(e => e.type === 'boss'), 'Final Boss should spawn on Sector 10');
+    assert.ok(sim.enemies.some(e => e.type === 'apex'), 'Final Boss APEX CORE should spawn on Sector 10');
   });
 
   it('supports Rail Lance piercing 3 targets and Plasma Cannon AoE splash', () => {
@@ -460,5 +460,101 @@ describe('GameSimulation (Shared Deterministic Core)', () => {
     assert.equal(p2.hp, Math.round(p2.maxHp * REVIVE_CONFIG.healRatio));
     assert.ok(p2.invuln > 0);
     assert.equal(p2.reviveProgress, 0);
+  });
+
+  it('applies MetaTalents bonuses, preserves them on restart, and calculates shardsEarned', () => {
+    const sim = new GameSimulation({ mode: 'tournament', seed: 606 });
+    const p1 = sim.addPlayer('p1', 'META', 'edgerunner', {
+      vitality: 3,
+      firepower: 2,
+      greed: 4,
+      surge: 5,
+    })!;
+    sim.start('tournament');
+
+    assert.equal(p1.maxHp, RIGS.edgerunner.maxHp + 30);
+    assert.equal(p1.hp, p1.maxHp);
+    assert.ok(Math.abs(p1.damageMul - RIGS.edgerunner.damageMul * 1.12) < 1e-6);
+    assert.equal(p1.cash, 60);
+    assert.equal(p1.energy, 60);
+
+    sim.restart('tournament');
+    assert.equal(p1.maxHp, RIGS.edgerunner.maxHp + 30);
+    assert.equal(p1.cash, 60);
+    assert.equal(p1.energy, 60);
+
+    const summary = sim.getRunSummary();
+    assert.ok(summary.shardsEarned >= 5, 'RunSummary should compute shardsEarned');
+  });
+
+  it('spawns Sector 10 APEX CORE with sweeping laser/enrage and Sector 04+ dynamic hazards', () => {
+    const sim = new GameSimulation({ mode: 'tournament', seed: 707 });
+    const p1 = sim.addPlayer('p1', 'RUNNER', 'edgerunner')!;
+    sim.start('tournament');
+
+    // Jump to Sector 04 -> verify overdrive_pad & laser_gate hazards
+    sim.wave = 3;
+    sim.phase = 'shop';
+    sim.nextWave('p1', true);
+    sim.spawnLeft = 0;
+    sim.enemies = [
+      {
+        id: 99, type: 'infected', x: 920, y: 500, r: 12, hp: 99, maxHp: 99,
+        speed: 0, hit: 0, phase: 0, telegraph: 0, fireCd: 0, chargeCd: 0,
+        dashTime: 0, dashAngle: 0, enraged: false,
+      },
+    ];
+    const snap4 = sim.getSnapshot();
+    const pad = snap4.hazards.find(h => h.type === 'overdrive_pad');
+    const gate = snap4.hazards.find(h => h.type === 'laser_gate');
+    assert.ok(pad, 'Sector 04 should spawn an overdrive_pad');
+    assert.ok(gate, 'Sector 04 should spawn at least one laser_gate');
+
+    // Stand on overdrive_pad -> energy & stamina gain
+    p1.x = pad.x;
+    p1.y = pad.y;
+    p1.energy = 0;
+    p1.stamina = 20;
+    for (let i = 0; i < 30; i++) sim.step(1 / 60);
+    assert.ok(p1.energy > 5, 'Standing on overdrive_pad should charge energy');
+    assert.ok(p1.stamina > 25, 'Standing on overdrive_pad should regen stamina');
+
+    // Force laser_gate active in open space and place player on beam segment -> takes 16 dmg
+    sim.obstacles = [];
+    const liveGate = sim.hazards.find(h => h.type === 'laser_gate')!;
+    liveGate.phase = 'active';
+    liveGate.timer = 1.0;
+    p1.x = (liveGate.x + (liveGate.x2 ?? liveGate.x)) / 2;
+    p1.y = (liveGate.y + (liveGate.y2 ?? liveGate.y)) / 2;
+    p1.invuln = 0;
+    const hpBeforeGate = p1.hp;
+    sim.step(1 / 60);
+    assert.equal(p1.hp, hpBeforeGate - 16, 'Active laser_gate should deal 16 damage');
+
+    // Jump to Sector 10 -> APEX CORE
+    sim.wave = 9;
+    sim.phase = 'shop';
+    sim.nextWave('p1', true);
+    sim.spawnLeft = 0;
+    const apex = sim.enemies.find(e => e.type === 'apex');
+    assert.ok(apex, 'Sector 10 should spawn APEX CORE');
+    assert.equal(apex.name, ENEMY_CONFIG.apex.name);
+
+    // Trigger laser telegraph -> active sweep
+    apex.x = 500;
+    apex.y = 140;
+    apex.chargeCd = 0.01;
+    apex.fireCd = 10;
+    sim.step(1 / 60);
+    assert.ok((apex.laserTelegraph ?? 0) > 0, 'APEX CORE should enter laser telegraph');
+    for (let i = 0; i < 60; i++) sim.step(1 / 60);
+    assert.ok((apex.laserActive ?? 0) > 0, 'APEX CORE should transition to active laser sweep');
+
+    // Trigger enrage below 50% HP -> spawns 3 reinforcements (2 dasher + 1 spitter)
+    apex.hp = apex.maxHp * 0.45;
+    const countBeforeEnrage = sim.enemies.length;
+    sim.step(1 / 60);
+    assert.equal(apex.enraged, true);
+    assert.equal(sim.enemies.length, countBeforeEnrage + 3);
   });
 });

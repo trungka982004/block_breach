@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type {
   GameMode,
+  MetaTalents,
   PublicRoomInfo,
   RigId,
   RoomVisibility,
@@ -46,6 +47,7 @@ export class RoomManager {
     visibility: RoomVisibility,
     hostClient: RoomClient,
     rigId?: RigId,
+    meta?: MetaTalents,
   ): RoomActionResult {
     this.leaveRoom(hostClient.id);
 
@@ -69,7 +71,7 @@ export class RoomManager {
       logger: this.log,
     });
 
-    const added = room.addPlayer(hostClient, rigId ?? hostClient.rigId);
+    const added = room.addPlayer(hostClient, rigId ?? hostClient.rigId, meta ?? hostClient.meta);
     if (!added.ok) {
       room.destroy();
       return added;
@@ -87,7 +89,12 @@ export class RoomManager {
     return { ok: true, room };
   }
 
-  public joinRoom(rawCode: string, client: RoomClient, rigId?: RigId): RoomActionResult {
+  public joinRoom(
+    rawCode: string,
+    client: RoomClient,
+    rigId?: RigId,
+    meta?: MetaTalents,
+  ): RoomActionResult {
     const code = rawCode.trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room || room.isClosed()) {
@@ -99,7 +106,7 @@ export class RoomManager {
       this.leaveRoom(client.id);
     }
 
-    const added = room.addPlayer(client, rigId ?? client.rigId);
+    const added = room.addPlayer(client, rigId ?? client.rigId, meta ?? client.meta);
     if (!added.ok) {
       return added;
     }

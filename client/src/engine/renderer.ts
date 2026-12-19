@@ -5,6 +5,7 @@ import type {
   CoreState,
   EnemyState,
   FloorPattern,
+  HazardState,
   ObstacleRect,
   PickupState,
   PlayerState,
@@ -283,6 +284,12 @@ export class CyberpunkRenderer {
       return;
     }
 
+    if (snapshot.hazards) {
+      for (const hz of snapshot.hazards) {
+        this.drawHazard(ctx, hz, time);
+      }
+    }
+
     for (const obs of snapshot.obstacles) {
       this.drawObstacle(ctx, obs, accent);
     }
@@ -314,7 +321,7 @@ export class CyberpunkRenderer {
 
     const nearestPlayer = snapshot.players[0] ?? null;
     for (const e of snapshot.enemies) {
-      this.drawEnemy(ctx, e, nearestPlayer, time);
+      this.drawEnemy(ctx, e, nearestPlayer, snapshot.obstacles, time);
     }
 
     const showCallsigns = snapshot.players.length > 1;
@@ -528,6 +535,102 @@ export class CyberpunkRenderer {
         ctx.lineTo(W, y);
         ctx.stroke();
       }
+    }
+
+    ctx.restore();
+  }
+
+  private drawHazard(ctx: CanvasRenderingContext2D, hz: HazardState, time: number): void {
+    ctx.save();
+
+    if (hz.type === 'overdrive_pad') {
+      const pulse = 0.55 + 0.45 * Math.sin(time * 5);
+      const r = hz.r || 36;
+      const grad = ctx.createRadialGradient(hz.x, hz.y, 4, hz.x, hz.y, r);
+      grad.addColorStop(0, `rgba(0, 245, 212, ${0.22 + 0.1 * pulse})`);
+      grad.addColorStop(0.7, `rgba(0, 196, 255, ${0.09 + 0.05 * pulse})`);
+      grad.addColorStop(1, 'rgba(0, 245, 212, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(hz.x, hz.y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(0, 245, 212, ${0.45 + 0.35 * pulse})`;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(hz.x, hz.y, r, time * 0.8, time * 0.8 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = `rgba(0, 245, 212, ${0.28 + 0.25 * pulse})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(hz.x, hz.y, r * 0.58, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = "700 8px 'Orbitron', 'DM Mono', monospace";
+      ctx.textAlign = 'center';
+      ctx.fillStyle = `rgba(0, 245, 212, ${0.65 + 0.3 * pulse})`;
+      ctx.fillText('OVERDRIVE PAD', hz.x, hz.y + r + 11);
+      ctx.restore();
+      return;
+    }
+
+    // laser_gate
+    const x2 = hz.x2 ?? hz.x;
+    const y2 = hz.y2 ?? hz.y;
+    const isWarn = hz.phase === 'warning';
+    const isActive = hz.phase === 'active';
+    const pulse = 0.55 + 0.45 * Math.sin(time * (isActive ? 26 : 14));
+
+    if (isWarn) {
+      ctx.strokeStyle = `rgba(254, 228, 64, ${0.45 + 0.45 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(hz.x, hz.y);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (isActive) {
+      ctx.shadowColor = '#ff2a85';
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = 'rgba(255, 42, 133, 0.9)';
+      ctx.lineWidth = 7 + pulse * 2.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hz.x, hz.y);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(hz.x, hz.y);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    // Emitter pylons at both ends
+    const pylonColor = isActive ? '#ff2a85' : isWarn ? '#fee440' : '#4a5d7c';
+    for (const [px, py] of [
+      [hz.x, hz.y],
+      [x2, y2],
+    ]) {
+      ctx.fillStyle = '#141d2e';
+      ctx.strokeStyle = pylonColor;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(px, py, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = pylonColor;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();
@@ -980,10 +1083,16 @@ export class CyberpunkRenderer {
     ctx: CanvasRenderingContext2D,
     e: EnemyState,
     target: PlayerState | null,
+    obstacles: readonly ObstacleRect[],
     time: number
   ): void {
     const facing = target && target.x < e.x ? -1 : 1;
     const hit = e.hit > 0;
+
+    // Apex Core sweeping laser telegraph / active beam
+    if (e.type === 'apex' && ((e.laserTelegraph ?? 0) > 0 || (e.laserActive ?? 0) > 0)) {
+      this.drawApexLaser(ctx, e, obstacles, time);
+    }
 
     // Boss & Dasher telegraph line
     if ((e.type === 'boss' || e.type === 'dasher') && e.telegraph > 0) {
@@ -1008,7 +1117,9 @@ export class CyberpunkRenderer {
     ctx.save();
     ctx.translate(e.x, e.y);
 
-    if (e.type === 'boss') {
+    if (e.type === 'apex') {
+      this.drawApexCore(ctx, e, hit, time);
+    } else if (e.type === 'boss') {
       this.drawBossMech(ctx, e, facing, hit, time);
     } else if (e.type === 'spitter') {
       this.drawSpitterDrone(ctx, e, facing, hit, time);
@@ -1021,7 +1132,7 @@ export class CyberpunkRenderer {
     }
 
     // Overhead HP bar for damaged non-boss enemies
-    if (e.type !== 'boss' && e.hp < e.maxHp) {
+    if (e.type !== 'boss' && e.type !== 'apex' && e.hp < e.maxHp) {
       const bw = Math.max(22, e.r * 1.9);
       const by = -e.r - 12;
       ctx.fillStyle = 'rgba(8, 12, 20, 0.85)';
@@ -1354,6 +1465,168 @@ export class CyberpunkRenderer {
     ctx.shadowBlur = 10;
     ctx.fillStyle = e.enraged ? '#fee440' : '#ff2a85';
     ctx.fillRect(-1, -24, 9, 3.5);
+    ctx.restore();
+  }
+
+  private drawApexLaser(
+    ctx: CanvasRenderingContext2D,
+    e: EnemyState,
+    obstacles: readonly ObstacleRect[],
+    time: number
+  ): void {
+    const angle = e.laserAngle ?? 0;
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const maxLen = Math.hypot(this.arenaW, this.arenaH);
+    let endX = e.x + dx * maxLen;
+    let endY = e.y + dy * maxLen;
+
+    // Step-march ray against arena pillars so the beam visually terminates on cover
+    const step = 12;
+    for (let dist = e.r; dist < maxLen; dist += step) {
+      const px = e.x + dx * dist;
+      const py = e.y + dy * dist;
+      if (px < 0 || px > this.arenaW || py < 0 || py > this.arenaH) {
+        endX = px;
+        endY = py;
+        break;
+      }
+      let blocked = false;
+      for (const obs of obstacles) {
+        if (px >= obs.x && px <= obs.x + obs.w && py >= obs.y && py <= obs.y + obs.h) {
+          endX = px;
+          endY = py;
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) break;
+    }
+
+    const active = (e.laserActive ?? 0) > 0;
+    const pulse = 0.6 + 0.4 * Math.sin(time * (active ? 32 : 20));
+
+    ctx.save();
+    if (active) {
+      ctx.shadowColor = '#ff2a85';
+      ctx.shadowBlur = 22;
+      ctx.strokeStyle = `rgba(255, 42, 133, ${0.85 + 0.15 * pulse})`;
+      ctx.lineWidth = 14 + pulse * 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+
+      ctx.shadowColor = '#00f5d4';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+    } else {
+      ctx.shadowColor = '#fee440';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = `rgba(254, 228, 64, ${0.45 + 0.45 * pulse})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  private drawApexCore(
+    ctx: CanvasRenderingContext2D,
+    e: EnemyState,
+    hit: boolean,
+    time: number
+  ): void {
+    const r = e.r || 32;
+    const pulse = 0.6 + 0.4 * Math.sin(time * (e.enraged ? 16 : 7));
+    const hover = Math.sin(time * 3.5 + e.phase) * 3.5;
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.92, r * 1.05, r * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(0, hover);
+
+    // Overclocked aura
+    if (e.enraged) {
+      const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, r * 2.1);
+      grad.addColorStop(0, `rgba(0, 245, 212, ${0.26 * pulse})`);
+      grad.addColorStop(0.55, `rgba(255, 42, 133, ${0.18 * pulse})`);
+      grad.addColorStop(1, 'rgba(255, 42, 133, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Rotating outer segmented shield ring
+    ctx.save();
+    ctx.rotate(time * (e.enraged ? 2.2 : 1.1));
+    ctx.shadowColor = '#00f5d4';
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = e.enraged ? '#ff2a85' : '#00f5d4';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 4; i++) {
+      const start = i * (Math.PI / 2) + 0.18;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.06, start, start + Math.PI / 2 - 0.36);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Twin plasma cannons flanking the core
+    ctx.fillStyle = hit ? '#ffffff' : '#1b2438';
+    ctx.strokeStyle = '#00f5d4';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.95, -10, 12, 20, 3);
+    ctx.roundRect(r * 0.95 - 12, -10, 12, 20, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Octagonal armored chassis
+    ctx.fillStyle = hit ? '#ffd8eb' : '#171f33';
+    ctx.strokeStyle = e.enraged ? '#ff2a85' : '#00f5d4';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (Math.PI / 4) * i + Math.PI / 8;
+      const px = Math.cos(a) * (r * 0.78);
+      const py = Math.sin(a) * (r * 0.78);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing central APEX reactor
+    ctx.shadowColor = e.enraged ? '#ff2a85' : '#00f5d4';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = e.enraged ? '#ff2a85' : '#00f5d4';
+    ctx.beginPath();
+    ctx.arc(0, 0, 10 + pulse * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
   }
 

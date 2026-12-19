@@ -1,13 +1,18 @@
 import {
+  DEFAULT_META_TALENTS,
+  META_TALENTS,
   SHOP_ITEMS,
   WEAPON_MAP,
   WEAPON_MOD_MAX_TIER,
+  metaTalentCost,
   shopCost,
   weaponUpgradeCost,
 } from '../../../shared/src/constants.js';
 import type {
   GameMode,
   LeaderboardEntry,
+  MetaTalentId,
+  MetaTalents,
   PlayerState,
   PublicRoomInfo,
   RigId,
@@ -37,7 +42,10 @@ export interface ScreenCallbacks {
 
 const CALLSIGN_STORAGE_KEY = 'blockreach-callsign';
 const RIG_STORAGE_KEY = 'blockreach-rig';
+const SHARDS_STORAGE_KEY = 'blockreach-v2-shards';
+const META_STORAGE_KEY = 'blockreach-v2-meta';
 const VALID_RIGS = new Set<RigId>(['edgerunner', 'vanguard', 'netrunner']);
+const META_TALENT_ORDER: readonly MetaTalentId[] = ['vitality', 'firepower', 'greed', 'surge'];
 
 export class ScreensManager {
   private readonly startScreen = $('#startScreen');
@@ -56,7 +64,12 @@ export class ScreensManager {
   private readonly publicRoomsList = $('#publicRoomsList');
   private readonly startLeaderboard = $('#startLeaderboard');
   private readonly lbSourceTag = $('#lbSourceTag');
+  private readonly shardBalanceEl = $('#shardBalance');
+  private readonly metaTalentGrid = $('#metaTalentGrid');
+  private readonly shardsEarnedText = $('#shardsEarnedText');
   private selectedRig: RigId = 'edgerunner';
+  private shards = 0;
+  private metaTalents: MetaTalents = { ...DEFAULT_META_TALENTS };
   private lastOnline = false;
   private cachedRooms: PublicRoomInfo[] = [];
 
@@ -84,8 +97,85 @@ export class ScreensManager {
     if (savedRig && VALID_RIGS.has(savedRig)) {
       this.selectedRig = savedRig;
     }
+    this.loadMetaProgression();
     this.syncRigButtons();
+    this.renderCyberLab();
     this.bindEvents();
+  }
+
+  getMetaTalents(): MetaTalents {
+    return { ...this.metaTalents };
+  }
+
+  awardShards(amount: number): void {
+    const add = Math.max(0, Math.floor(amount));
+    if (add <= 0) return;
+    this.shards += add;
+    this.saveMetaProgression();
+    this.renderCyberLab();
+  }
+
+  private loadMetaProgression(): void {
+    try {
+      const rawShards = Number(localStorage.getItem(SHARDS_STORAGE_KEY) || 0);
+      this.shards = Number.isFinite(rawShards) && rawShards > 0 ? Math.floor(rawShards) : 0;
+      const rawMeta = localStorage.getItem(META_STORAGE_KEY);
+      if (rawMeta) {
+        const parsed = JSON.parse(rawMeta) as Partial<Record<MetaTalentId, unknown>>;
+        for (const id of META_TALENT_ORDER) {
+          const val = Number(parsed[id] ?? 0);
+          this.metaTalents[id] = Number.isFinite(val)
+            ? Math.max(0, Math.min(META_TALENTS[id].maxTier, Math.floor(val)))
+            : 0;
+        }
+      }
+    } catch {
+      this.shards = 0;
+      this.metaTalents = { ...DEFAULT_META_TALENTS };
+    }
+  }
+
+  private saveMetaProgression(): void {
+    try {
+      localStorage.setItem(SHARDS_STORAGE_KEY, String(this.shards));
+      localStorage.setItem(META_STORAGE_KEY, JSON.stringify(this.metaTalents));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private upgradeMetaTalent(id: MetaTalentId): void {
+    const def = META_TALENTS[id];
+    const tier = this.metaTalents[id] || 0;
+    if (tier >= def.maxTier) return;
+    const cost = metaTalentCost(id, tier);
+    if (this.shards < cost) return;
+    this.shards -= cost;
+    this.metaTalents[id] = tier + 1;
+    this.saveMetaProgression();
+    this.renderCyberLab();
+  }
+
+  private renderCyberLab(): void {
+    if (this.shardBalanceEl) {
+      this.shardBalanceEl.textContent = String(this.shards);
+    }
+    if (!this.metaTalentGrid) return;
+    this.metaTalentGrid.innerHTML = META_TALENT_ORDER.map(id => {
+      const def = META_TALENTS[id];
+      const tier = this.metaTalents[id] || 0;
+      const maxed = tier >= def.maxTier;
+      const cost = metaTalentCost(id, tier);
+      const disabled = maxed || this.shards < cost ? 'disabled' : '';
+      const label = maxed ? 'MAXED' : `◈ ${cost} · UPGRADE`;
+      return `
+        <div class="talent-item">
+          <div class="talent-top"><strong>${def.name}</strong><span class="talent-lvl">LV ${tier}/${def.maxTier}</span></div>
+          <span class="talent-desc">${def.desc}</span>
+          <button type="button" class="talent-btn" data-meta-talent="${id}" ${disabled}>${label}</button>
+        </div>
+      `;
+    }).join('');
   }
 
   getCallsign(): string {
@@ -162,6 +252,16 @@ export class ScreensManager {
       const code = btn.dataset.joinRoom;
       if (code) {
         this.callbacks.onJoinCoop(code, this.getCallsign(), this.getRigId());
+      }
+    });
+
+    this.metaTalentGrid?.addEventListener('click', e => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest<HTMLButtonElement>('button[data-meta-talent]');
+      if (!btn || btn.disabled) return;
+      const id = btn.dataset.metaTalent as MetaTalentId | undefined;
+      if (id && META_TALENTS[id]) {
+        this.upgradeMetaTalent(id);
       }
     });
 
@@ -377,6 +477,10 @@ export class ScreensManager {
       this.runSummary.textContent = summary.victory
         ? `All sectors cleared in ${summary.durationSec.toFixed(1)}s with ${summary.kills} hostiles eliminated · Score ${summary.score}.`
         : `Reached ${summary.mode === 'tournament' ? `Sector ${String(summary.wave).padStart(2, '0')}` : `Wave ${summary.wave}`} with ${summary.kills} kills · Score ${summary.score}.`;
+    }
+    if (this.shardsEarnedText) {
+      const earned = Math.max(0, Math.floor(summary.shardsEarned || 0));
+      this.shardsEarnedText.textContent = `DATA SHARDS EARNED: +${earned}`;
     }
 
     if (this.telemetryGrid) {

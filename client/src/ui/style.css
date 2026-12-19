@@ -1376,3 +1376,94 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* Cyber-Lab Meta-Progression & Data Shards */
+.cyberlab-card {
+  background: rgba(11, 17, 30, 0.92);
+  border: 1px solid #243554;
+  padding: 10px 12px;
+}
+
+.cyberlab-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.shard-pill {
+  font: 700 11px 'Orbitron', 'DM Mono', monospace;
+  color: #c98cff;
+  border: 1px solid rgba(201, 140, 255, 0.45);
+  background: rgba(201, 140, 255, 0.1);
+  padding: 2px 8px;
+}
+
+.talent-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.talent-item {
+  background: rgba(16, 25, 43, 0.85);
+  border: 1px solid #223352;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.talent-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 9px;
+}
+
+.talent-top strong {
+  font: 700 10px 'Orbitron', 'Barlow Condensed', sans-serif;
+  color: #e9f2fc;
+  letter-spacing: 0.05em;
+}
+
+.talent-lvl {
+  color: #c98cff;
+  font-size: 8.5px;
+}
+
+.talent-desc {
+  font-size: 8px;
+  color: #8ea3be;
+}
+
+.talent-btn {
+  background: #141f36;
+  border: 1px solid #35496d;
+  color: #e4eef9;
+  padding: 4px 6px;
+  font: 8px 'DM Mono', monospace;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.talent-btn:hover:not(:disabled) {
+  border-color: #c98cff;
+  color: #c98cff;
+}
+
+.talent-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.shards-earned-pill {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 4px 12px;
+  border: 1px solid rgba(201, 140, 255, 0.6);
+  background: rgba(201, 140, 255, 0.14);
+  color: #e3c2ff;
+  font: 700 10px 'Orbitron', 'DM Mono', monospace;
+  letter-spacing: 0.1em;
+}

@@ -180,7 +180,13 @@ function handleMessage(
         session.name = name;
         session.client.name = name;
       }
-      const res = roomManager.createRoom(msg.mode, msg.visibility, session.client, msg.rigId);
+      const res = roomManager.createRoom(
+        msg.mode,
+        msg.visibility,
+        session.client,
+        msg.rigId,
+        msg.meta,
+      );
       if (!res.ok) {
         sendJson(session.ws, {
           v: PROTOCOL_VERSION,
@@ -198,7 +204,7 @@ function handleMessage(
         session.name = name;
         session.client.name = name;
       }
-      const res = roomManager.joinRoom(msg.code, session.client, msg.rigId);
+      const res = roomManager.joinRoom(msg.code, session.client, msg.rigId, msg.meta);
       if (!res.ok) {
         sendJson(session.ws, {
           v: PROTOCOL_VERSION,

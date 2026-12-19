@@ -3,6 +3,7 @@ import { PROTOCOL_VERSION, type ServerMessage } from '../../../shared/src/protoc
 import type {
   GameMode,
   InputCommand,
+  MetaTalents,
   PublicRoomInfo,
   RigId,
   RoomPhase,
@@ -18,6 +19,7 @@ export interface RoomClient {
   id: string;
   name: string;
   rigId?: RigId;
+  meta?: MetaTalents;
   send(msg: ServerMessage): void;
 }
 
@@ -125,6 +127,7 @@ export class GameRoom {
   public addPlayer(
     client: RoomClient,
     rigId?: RigId,
+    meta?: MetaTalents,
   ): { ok: true } | { ok: false; code: string; message: string } {
     if (this.closed) {
       return { ok: false, code: 'ROOM_CLOSED', message: 'Room is closed' };
@@ -134,7 +137,8 @@ export class GameRoom {
     }
 
     const resolvedRig: RigId = rigId ?? client.rigId ?? 'edgerunner';
-    const player = this.sim.addPlayer(client.id, client.name, resolvedRig);
+    const resolvedMeta = meta ?? client.meta;
+    const player = this.sim.addPlayer(client.id, client.name, resolvedRig, resolvedMeta);
     if (!player) {
       return { ok: false, code: 'ROOM_FULL', message: 'Room is full' };
     }

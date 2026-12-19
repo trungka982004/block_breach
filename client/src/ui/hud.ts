@@ -244,14 +244,15 @@ export class HudManager {
       }
     }
 
-    // Boss HP Bar
-    const boss = snapshot.enemies.find(e => e.type === 'boss');
+    // Boss HP Bar (supports both WARDEN MK-V 'boss' and Sector 10 'apex')
+    const boss = snapshot.enemies.find(e => e.type === 'boss' || e.type === 'apex');
     if (boss && this.bossHud) {
       this.bossHud.classList.remove('hidden');
+      const baseName = boss.name || (boss.type === 'apex' ? 'APEX CORE' : 'WARDEN MK-V');
       if (this.bossName) {
         this.bossName.textContent = boss.enraged
-          ? `${boss.name || 'WARDEN MK-V'} · ENRAGED`
-          : boss.name || 'WARDEN MK-V';
+          ? `${baseName} · ${boss.type === 'apex' ? 'OVERCLOCKED' : 'ENRAGED'}`
+          : baseName;
       }
       if (this.bossHpFill) {
         this.bossHpFill.style.width = `${Math.max(0, (boss.hp / Math.max(1, boss.maxHp)) * 100)}%`;
